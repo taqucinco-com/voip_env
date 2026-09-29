@@ -84,6 +84,41 @@ class HomePage extends HookConsumerWidget {
       }
     });
 
+    Future<void> handleSendTestOffer(String roomId) => asyncAction.run(() async {
+      final result = await signalingClient.submitOffer(
+        roomId: roomId,
+        sdp: 'dummy-offer-${DateTime.now().millisecondsSinceEpoch}',
+      );
+      if (!result.isSuccess) {
+        showApiError(result);
+      }
+    });
+
+    Future<void> handleSendTestAnswer(String roomId) =>
+        asyncAction.run(() async {
+          final result = await signalingClient.submitAnswer(
+            roomId: roomId,
+            sdp: 'dummy-answer-${DateTime.now().millisecondsSinceEpoch}',
+          );
+          if (!result.isSuccess) {
+            showApiError(result);
+          }
+        });
+
+    Future<void> handleSendTestIceCandidate(String roomId) => asyncAction.run(
+      () async {
+        final result = await signalingClient.submitIceCandidate(
+          roomId: roomId,
+          candidate: 'dummy-candidate-${DateTime.now().millisecondsSinceEpoch}',
+          sdpMid: '0',
+          sdpMLineIndex: 0,
+        );
+        if (!result.isSuccess) {
+          showApiError(result);
+        }
+      },
+    );
+
     final (statusText, actions) = switch (callUiState) {
       CallIdle() => (
         'オンライン',
@@ -163,7 +198,15 @@ class HomePage extends HookConsumerWidget {
                 :final roomId,
                 :final isCaller,
               ))
-                CallSignalingDebugPanel(roomId: roomId, isCaller: isCaller),
+                CallSignalingDebugPanel(
+                  roomId: roomId,
+                  isCaller: isCaller,
+                  isRunning: asyncAction.isRunning,
+                  onSendTestOffer: () => handleSendTestOffer(roomId),
+                  onSendTestAnswer: () => handleSendTestAnswer(roomId),
+                  onSendTestIceCandidate: () =>
+                      handleSendTestIceCandidate(roomId),
+                ),
             ],
           ),
         ),

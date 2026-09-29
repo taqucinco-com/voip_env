@@ -9,7 +9,7 @@ import 'package:voip_env/feature/auth/auth_provider.dart';
 // kernelコンパイルに含めると型解決エラーになるため、条件付きインポートで
 // 非Web環境ではstub実装に差し替える。
 import '../widget/google_signin_button_web.dart'
-    if (dart.library.io) 'google_signin_button_stub.dart'
+    if (dart.library.io) '../widget/google_signin_button_stub.dart'
     as google_signin_button;
 
 class LoginPage extends HookConsumerWidget {

@@ -1,68 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/call/call_negotiation_provider.dart';
-import 'package:voip_env/feature/call/signaling_client.dart';
-import 'package:voip_env/feature/call/signaling_client_provider.dart';
 
-// シグナリング配線の動作確認用パネル。offer/answer/ICE候補の到達状況を表示し、
-// テスト送信ボタンを提供する。本番の通話UIとは別関心のため独立したウィジェットにしている。
-class CallSignalingDebugPanel extends HookConsumerWidget {
+// シグナリング配線の動作確認用パネル。offer/answer/ICE候補の到達状況を表示するだけで、
+// 送信処理そのものは行わない。ボタン押下は各onSend*コールバックで呼び出し元へ返す。
+class CallSignalingDebugPanel extends ConsumerWidget {
   const CallSignalingDebugPanel({
     super.key,
     required this.roomId,
     required this.isCaller,
+    required this.isRunning,
+    required this.onSendTestOffer,
+    required this.onSendTestAnswer,
+    required this.onSendTestIceCandidate,
   });
 
   final String roomId;
   final bool isCaller;
+  final bool isRunning;
+  final VoidCallback onSendTestOffer;
+  final VoidCallback onSendTestAnswer;
+  final VoidCallback onSendTestIceCandidate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final signalingClient = ref.watch(signalingClientProvider);
     final callNegotiation = ref.watch(callNegotiationProvider(roomId));
-    final asyncAction = useAsyncAction(context);
-
-    void showApiError(SignalingApiResult result) {
-      if (!context.mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${result.statusCode}: ${result.body}')),
-      );
-    }
-
-    Future<void> handleSendTestOffer() => asyncAction.run(() async {
-      final result = await signalingClient.submitOffer(
-        roomId: roomId,
-        sdp: 'dummy-offer-${DateTime.now().millisecondsSinceEpoch}',
-      );
-      if (!result.isSuccess) {
-        showApiError(result);
-      }
-    });
-
-    Future<void> handleSendTestAnswer() => asyncAction.run(() async {
-      final result = await signalingClient.submitAnswer(
-        roomId: roomId,
-        sdp: 'dummy-answer-${DateTime.now().millisecondsSinceEpoch}',
-      );
-      if (!result.isSuccess) {
-        showApiError(result);
-      }
-    });
-
-    Future<void> handleSendTestIceCandidate() => asyncAction.run(() async {
-      final result = await signalingClient.submitIceCandidate(
-        roomId: roomId,
-        candidate: 'dummy-candidate-${DateTime.now().millisecondsSinceEpoch}',
-        sdpMid: '0',
-        sdpMLineIndex: 0,
-      );
-      if (!result.isSuccess) {
-        showApiError(result);
-      }
-    });
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -86,18 +48,16 @@ class CallSignalingDebugPanel extends HookConsumerWidget {
           children: [
             if (isCaller)
               OutlinedButton(
-                onPressed: asyncAction.isRunning ? null : handleSendTestOffer,
+                onPressed: isRunning ? null : onSendTestOffer,
                 child: const Text('テストOfferを送る'),
               )
             else
               OutlinedButton(
-                onPressed: asyncAction.isRunning ? null : handleSendTestAnswer,
+                onPressed: isRunning ? null : onSendTestAnswer,
                 child: const Text('テストAnswerを送る'),
               ),
             OutlinedButton(
-              onPressed: asyncAction.isRunning
-                  ? null
-                  : handleSendTestIceCandidate,
+              onPressed: isRunning ? null : onSendTestIceCandidate,
               child: const Text('テストICE候補を送る'),
             ),
           ],
