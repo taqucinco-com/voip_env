@@ -11,6 +11,10 @@ import 'package:voip_env/feature/call/call_record.dart';
 // https://dart.dev/libraries/core/environment-declarations
 const _signalingUrl = String.fromEnvironment('SIGNALING_URL');
 
+// 通信できない間の呼び出しは、応答がないまま数分待つことがあるため、打ち切って送り直せるようにする。
+// Cloud Runの起動を待つ時間を見込む。
+const _requestTimeout = Duration(seconds: 15);
+
 String _signalingBaseUrl() {
   if (_signalingUrl.isNotEmpty) {
     return _signalingUrl;
@@ -103,7 +107,10 @@ class SignalingClientImpl implements SignalingClient {
     if (body != null) {
       request.body = jsonEncode(body);
     }
-    final response = await http.Response.fromStream(await request.send());
+    final response = await request
+        .send()
+        .then(http.Response.fromStream)
+        .timeout(_requestTimeout);
 
     debugPrint(
       'Signaling API response ($path): ${response.statusCode} ${response.body}',

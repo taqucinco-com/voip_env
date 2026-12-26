@@ -68,6 +68,26 @@ final ongoingCallProvider = Provider.autoDispose.family<void, OngoingCall>((
   });
 });
 
+// 監視している間、相手と話せる状態になったことをOSに伝える。つなぎ直したときにも伝えると、
+// 通知の経過時間が0に戻るため、通話ごとに最初の1回だけにする。
+// callCoordinatorProviderは通話の記録が更新されるたびに作り直されるため、別に分ける。
+final connectedCallProvider = Provider.autoDispose
+    .family<void, CallConnectionArgs>((ref, args) {
+      var hasConnected = false;
+      ref.listen(
+        callConnectionProvider(args).select((state) => state.ice.status),
+        (_, status) {
+          if (status == PeerConnectionStatus.connected && !hasConnected) {
+            hasConnected = true;
+            ref
+                .read(systemCallServiceProvider)
+                .markConnected(args.roomId)
+                .ignore();
+          }
+        },
+      );
+    });
+
 // 通話の進行に必要な処理を、画面の表示とは独立して動かす。
 // アプリがバックグラウンドにある間はウィジェットが再構築されず、画面に置いた処理は
 // 相手の切断や通話の終了に反応できないため、main()でコンテナから直接監視する。
@@ -117,23 +137,13 @@ final callCoordinatorProvider = Provider<void>((ref) {
       :final mode,
     ):
       endWhenPeerLost(roomId, peerUid);
-      final connectionProvider = callConnectionProvider((
-        roomId: roomId,
-        isCaller: isCaller,
-      ));
+      final args = (roomId: roomId, isCaller: isCaller);
+      // 画面がない間も、マイクと接続を保つ。
+      ref.listen(callConnectionProvider(args), (_, _) {});
       if (mode == CallMode.voip) {
         ref.watch(ongoingCallProvider((roomId: roomId, peerUid: peerUid)));
-        ref.watch(
-          autoNegotiationProvider((roomId: roomId, isCaller: isCaller)),
-        );
+        ref.watch(autoNegotiationProvider(args));
+        ref.watch(connectedCallProvider(args));
       }
-      ref.listen(connectionProvider.select((state) => state.ice.status), (
-        _,
-        status,
-      ) {
-        if (mode == CallMode.voip && status == PeerConnectionStatus.connected) {
-          ref.read(systemCallServiceProvider).markConnected(roomId).ignore();
-        }
-      });
   }
 });

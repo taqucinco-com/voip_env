@@ -230,8 +230,13 @@ class HomePage extends HookConsumerWidget {
             children: [
               Text('user_id: ${user?.uid ?? '-'}'),
               const SizedBox(height: 8.0),
-              if (connection != null) ...[
-                CallStatusIndicator(status: connection.ice.status),
+              if (callUiState case CallInProgress(
+                :final mode,
+              ) when connection != null) ...[
+                CallStatusIndicator(
+                  status: connection.ice.status,
+                  reconnectsAutomatically: mode == CallMode.voip,
+                ),
                 const SizedBox(height: 16.0),
               ],
               Text(statusText, style: Theme.of(context).textTheme.titleMedium),

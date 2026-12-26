@@ -7,14 +7,24 @@ import 'package:voip_env/feature/call/peer_session.dart';
 // 相手と実際に話せる状態かどうかを示す表示。応答しただけでは音声は流れないため、
 // ICEで経路がつながって初めて「通話中」とする。
 class CallStatusIndicator extends HookWidget {
-  const CallStatusIndicator({super.key, required this.status});
+  const CallStatusIndicator({
+    super.key,
+    required this.status,
+    required this.reconnectsAutomatically,
+  });
 
   final PeerConnectionStatus status;
 
+  // 途切れた後に、アプリが自動でつなぎ直すかどうか。
+  final bool reconnectsAutomatically;
+
   @override
   Widget build(BuildContext context) {
-    final elapsedSeconds = _useElapsedSecondsSinceConnected(status);
+    final (:hasConnected, :elapsedSeconds) = _useConnectedTime(status);
     final (color, icon, text) = switch (status) {
+      PeerConnectionStatus.connecting || PeerConnectionStatus.failed
+          when hasConnected && reconnectsAutomatically =>
+        _reconnecting,
       PeerConnectionStatus.notStarted ||
       PeerConnectionStatus.connecting => (Colors.grey, Icons.sync, '接続の準備中'),
       PeerConnectionStatus.connected => (
@@ -22,11 +32,7 @@ class CallStatusIndicator extends HookWidget {
         Icons.call,
         '通話中 ${_format(elapsedSeconds)}',
       ),
-      PeerConnectionStatus.disconnected => (
-        Colors.orange,
-        Icons.wifi_off,
-        '再接続しています…',
-      ),
+      PeerConnectionStatus.disconnected => _reconnecting,
       PeerConnectionStatus.failed => (
         Colors.red,
         Icons.error_outline,
@@ -60,8 +66,13 @@ class CallStatusIndicator extends HookWidget {
   }
 }
 
-// 最初につながってからの秒数。一時的に切れて再接続しても、最初から数え続ける。
-int _useElapsedSecondsSinceConnected(PeerConnectionStatus status) {
+const _reconnecting = (Colors.orange, Icons.wifi_off, '再接続しています…');
+
+// 一度でもつながったかどうかと、最初につながってからの秒数。一時的に切れて再接続しても、
+// 最初から数え続ける。
+({bool hasConnected, int elapsedSeconds}) _useConnectedTime(
+  PeerConnectionStatus status,
+) {
   final elapsedSeconds = useState(0);
   final hasConnected = useRef(false);
   hasConnected.value =
@@ -78,7 +89,10 @@ int _useElapsedSecondsSinceConnected(PeerConnectionStatus status) {
     return timer.cancel;
   }, [hasConnected.value]);
 
-  return elapsedSeconds.value;
+  return (
+    hasConnected: hasConnected.value,
+    elapsedSeconds: elapsedSeconds.value,
+  );
 }
 
 String _format(int seconds) {

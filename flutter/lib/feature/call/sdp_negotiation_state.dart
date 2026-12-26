@@ -3,9 +3,13 @@ sealed class SdpNegotiationState {
   const SdpNegotiationState();
 }
 
-// 自分のSDPを送信できる状態。発信側は通話の確立直後、着信側はOfferを受信した後。
+// 自分のSDPを送信できる状態。発信側は通話の確立直後と、通信経路を探し直すとき。
+// 着信側はOfferを受信した後。
 class SdpReadyToSend extends SdpNegotiationState {
-  const SdpReadyToSend();
+  const SdpReadyToSend({this.lastError});
+
+  // 直前の送信に失敗し、送り直せる場合の原因。
+  final Object? lastError;
 }
 
 // マイクを準備し、自分のSDPを作成して送信している状態。
