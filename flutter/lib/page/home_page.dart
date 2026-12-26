@@ -11,6 +11,7 @@ import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
 import 'package:voip_env/test_config.dart';
 import 'package:voip_env/widget/call_signaling_debug_panel.dart';
+import 'package:voip_env/widget/call_status_indicator.dart';
 
 // 疎通確認用の固定値。groupIdの選択UIは未実装。
 // group_test1に所属する2つのuidのうち、ログイン中でない方を相手として扱う。
@@ -144,7 +145,7 @@ class HomePage extends HookConsumerWidget {
         ],
       ),
       CallInProgress(:final roomId, :final peerUid) => (
-        '通話中: $peerUid',
+        '相手: $peerUid',
         [
           OutlinedButton(
             onPressed: asyncAction.isRunning
@@ -175,6 +176,10 @@ class HomePage extends HookConsumerWidget {
             children: [
               Text('user_id: ${user?.uid ?? '-'}'),
               const SizedBox(height: 8.0),
+              if (connection != null) ...[
+                CallStatusIndicator(status: connection.ice.status),
+                const SizedBox(height: 16.0),
+              ],
               Text(statusText, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 24.0),
               Row(mainAxisSize: MainAxisSize.min, children: actions),
