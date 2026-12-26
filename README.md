@@ -52,6 +52,15 @@ make secret
 make signaling
 ```
 
+シグナリングサーバーをクラウド（Cloud Run）にデプロイする場合は、リポジトリルートで以下を実行する。必要なロールは[signaling/README.md](./signaling/README.md#cloud-runへのデプロイ)を参照。
+
+```sh
+# 初回のみ
+gcloud auth login
+
+make deploy
+```
+
 ### WebRTC
 
 ```

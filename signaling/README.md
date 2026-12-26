@@ -71,6 +71,35 @@ cd ..
 docker compose up -d signaling coturn
 ```
 
+### Cloud Runへのデプロイ
+
+リポジトリルートで以下を実行する。初回は`signaling`サービスを作成し、以降は同じサービスを更新する（URLは変わらない）。
+
+```sh
+gcloud auth login
+make deploy
+```
+
+ビルドはCloud Buildで行うため、手元にDockerや`.env`、サービスアカウントの鍵は不要。Cloud Run上では、割り当てたサービスアカウント（`signaling-sa`）の権限でFirebaseに接続する。
+
+実行するアカウントには以下のロールが必要。
+
+| ロール | 対象 | 用途 |
+| --- | --- | --- |
+| `roles/run.sourceDeveloper` | プロジェクト | ソースコードからのデプロイ |
+| `roles/run.admin` | プロジェクト | サービスを外部から呼び出せるようにする設定 |
+| `roles/serviceusage.serviceUsageConsumer` | プロジェクト | プロジェクトのAPIの利用 |
+| `roles/iam.serviceAccountUser` | `signaling-sa` | `signaling-sa`を割り当てたデプロイ |
+
+サービスアカウントには以下のロールが必要。
+
+| サービスアカウント | ロール | 対象 | 用途 |
+| --- | --- | --- | --- |
+| `signaling-sa` | `roles/secretmanager.secretAccessor` | シークレット`TURN_SECRET` | 起動時の値の取得 |
+| Compute Engineのデフォルト | `roles/run.builder` | プロジェクト | Cloud Buildでのビルド |
+
+coturnはクラウド上にないため、`TURN_HOST`には仮の値を渡している。
+
 ### APIエンドポイント
 
 いずれも`Authorization: Bearer <Firebase IDトークン>`ヘッダーが必要。

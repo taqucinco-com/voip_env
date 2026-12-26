@@ -2,6 +2,7 @@ services:
   signaling:
     build:
       context: ./signaling
+      target: dev
     ports:
       - "3000:3000"
     volumes:

@@ -27,7 +27,7 @@ export async function startCall(
     throw new ApiError(400, "INVALID_REQUEST", "callerUid must differ from the authenticated user");
   }
 
-  const membersSnapshot = await adminDb.ref(`groups/${groupId}/members`).get();
+  const membersSnapshot = await adminDb().ref(`groups/${groupId}/members`).get();
   const members = (membersSnapshot.val() ?? {}) as Record<string, boolean>;
   if (!members[callerUid] || !members[calleeUid]) {
     throw new ApiError(403, "NOT_GROUP_MEMBER", "caller and callee must both belong to the group");
@@ -36,8 +36,8 @@ export async function startCall(
   // Realtime Databaseのtransaction()は単一refにしか効かないため、
   // caller/calleeそれぞれのstatusを個別にtransactionで押さえる。
   // calleeが busy だった場合は、先に busy にしたcallerを online へ補償する。
-  const callerStatusRef = adminDb.ref(`users/${callerUid}/status`);
-  const calleeStatusRef = adminDb.ref(`users/${calleeUid}/status`);
+  const callerStatusRef = adminDb().ref(`users/${callerUid}/status`);
+  const calleeStatusRef = adminDb().ref(`users/${calleeUid}/status`);
 
   const callerResult = await callerStatusRef.transaction((current) =>
     current === "busy" ? undefined : "busy",
@@ -54,7 +54,7 @@ export async function startCall(
     throw new ApiError(409, "CALLEE_BUSY", "callee is already in a call");
   }
 
-  const roomRef = adminDb.ref("calls").push();
+  const roomRef = adminDb().ref("calls").push();
   const roomId = roomRef.key;
   if (!roomId) {
     throw new Error("failed to allocate roomId");
@@ -72,7 +72,7 @@ export async function startCall(
     endedAt: null,
   };
 
-  await adminDb.ref().update({
+  await adminDb().ref().update({
     [`calls/${roomId}`]: call,
     [`users/${calleeUid}/incomingCall`]: {
       roomId,
@@ -86,7 +86,7 @@ export async function startCall(
 }
 
 async function getCallOrThrow(roomId: string): Promise<CallRecord> {
-  const snapshot = await adminDb.ref(`calls/${roomId}`).get();
+  const snapshot = await adminDb().ref(`calls/${roomId}`).get();
   const call = snapshot.val() as CallRecord | null;
   if (!call) {
     throw new ApiError(404, "CALL_NOT_FOUND", `call ${roomId} does not exist`);
@@ -110,7 +110,7 @@ export async function acceptCall(
   // call.statusの事前確認は済んでいるが、ここのcurrentはSDKのローカルキャッシュ由来で、
   // pathが未キャッシュだとnullになりうる（getCallOrThrow()のget()では温まらない）。
   // nullもcalling同様に許容し、実際のサーバー値との食い違いはtransaction()のリトライに委ねる。
-  const statusRef = adminDb.ref(`calls/${roomId}/status`);
+  const statusRef = adminDb().ref(`calls/${roomId}/status`);
   const result = await statusRef.transaction((current) =>
     current === null || current === "calling" ? "active" : undefined,
   );
@@ -118,7 +118,7 @@ export async function acceptCall(
     throw new ApiError(409, "INVALID_CALL_STATE", `cannot accept a call in status "${call.status}"`);
   }
 
-  await adminDb.ref().update({
+  await adminDb().ref().update({
     [`calls/${roomId}/answeredAt`]: ServerValue.TIMESTAMP,
     [`users/${uid}/incomingCall`]: null,
   });
@@ -142,7 +142,7 @@ export async function endCall(
   const reason: EndReason =
     call.status === "calling" ? (uid === call.callee ? "rejected" : "cancelled") : "hangup";
 
-  const statusRef = adminDb.ref(`calls/${roomId}/status`);
+  const statusRef = adminDb().ref(`calls/${roomId}/status`);
   const result = await statusRef.transaction((current) =>
     current === "ended" ? undefined : "ended",
   );
@@ -153,7 +153,7 @@ export async function endCall(
     return { status: "ended", reason: latest.endedReason ?? "hangup" };
   }
 
-  await adminDb.ref().update({
+  await adminDb().ref().update({
     [`calls/${roomId}/endedReason`]: reason,
     [`calls/${roomId}/endedBy`]: uid,
     [`calls/${roomId}/endedAt`]: ServerValue.TIMESTAMP,
@@ -171,7 +171,7 @@ export async function submitOffer(uid: string, roomId: string, sdp: string): Pro
     throw new ApiError(403, "NOT_CALL_PARTICIPANT", "only the caller can submit an offer");
   }
 
-  await adminDb.ref(`calls/${roomId}/offer`).set({
+  await adminDb().ref(`calls/${roomId}/offer`).set({
     sdp,
     createdAt: ServerValue.TIMESTAMP,
   });
@@ -183,7 +183,7 @@ export async function submitAnswer(uid: string, roomId: string, sdp: string): Pr
     throw new ApiError(403, "NOT_CALL_PARTICIPANT", "only the callee can submit an answer");
   }
 
-  await adminDb.ref(`calls/${roomId}/answer`).set({
+  await adminDb().ref(`calls/${roomId}/answer`).set({
     sdp,
     createdAt: ServerValue.TIMESTAMP,
   });
@@ -206,7 +206,7 @@ export async function submitIceCandidate(
   }
 
   const side = uid === call.caller ? "caller" : "callee";
-  await adminDb.ref(`calls/${roomId}/iceCandidates/${side}`).push({
+  await adminDb().ref(`calls/${roomId}/iceCandidates/${side}`).push({
     ...candidate,
     createdAt: ServerValue.TIMESTAMP,
   });
