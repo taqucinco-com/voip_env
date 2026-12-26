@@ -1,0 +1,10 @@
+# ローカルで一時的に値を上書きしたい場合のひな形。terraform.tfvarsにコピーして使う（gitignore対象）。
+# 恒常的なシークレット定義はvariables.tfのsecretsの既定値に書く。
+
+secrets = {
+  "example-secret" = {
+    accessor_members = [
+      "serviceAccount:xxx@voip-env.iam.gserviceaccount.com",
+    ]
+  }
+}

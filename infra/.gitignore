@@ -1,0 +1,9 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# ローカル用の変数ファイル。ひな形はterraform.tfvars.example
+*.tfvars
+!*.tfvars.example
