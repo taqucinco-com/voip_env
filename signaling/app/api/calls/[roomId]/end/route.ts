@@ -11,7 +11,10 @@ export async function POST(
     const uid = await requireUid(request);
     const { roomId } = await ctx.params;
 
-    const result = await endCall(uid, roomId);
+    const body = await request.json().catch(() => null);
+    const result = await endCall(uid, roomId, {
+      onlyWhileCalling: body?.onlyWhileCalling === true,
+    });
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
     return apiErrorResponse(error);

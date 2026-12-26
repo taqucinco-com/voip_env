@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
+import 'package:voip_env/feature/call/background_message_handler.dart';
 import 'package:voip_env/feature/call/call_coordinator_provider.dart';
+import 'package:voip_env/feature/call/system_call_service.dart';
+import 'package:voip_env/feature/device/device_registration_provider.dart';
 import 'package:voip_env/firebase_options.dart';
 import 'package:voip_env/page/home_page.dart';
 import 'package:voip_env/page/login_page.dart';
@@ -18,9 +23,21 @@ void main() async {
   await GoogleSignIn.instance.initialize();
 
   final container = ProviderContainer();
+  container
+    ..listen(systemCallEventsProvider, (_, _) {})
+    ..listen(callCoordinatorProvider, (_, _) {})
+    ..listen(deviceRegistrationProvider, (_, _) {});
+  if (!kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(handleBackgroundMessage);
+    FirebaseMessaging.onMessage.listen(
+      (message) => handleForegroundMessage(
+        container.read(systemCallServiceProvider),
+        message,
+      ),
+    );
+  }
   // 通信を待つ間も画面を表示できるよう、完了を待たない。
-  unawaited(endStaleCalls(container));
-  container.listen(callCoordinatorProvider, (_, _) {});
+  unawaited(resumeLeftoverCalls(container));
   runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
 }
 

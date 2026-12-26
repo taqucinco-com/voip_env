@@ -4,19 +4,21 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
+import 'package:voip_env/feature/call/call_actions_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_connection_state.dart';
 import 'package:voip_env/feature/call/call_coordinator_provider.dart';
+import 'package:voip_env/feature/call/call_message.dart';
 import 'package:voip_env/feature/call/call_presence_provider.dart';
 import 'package:voip_env/feature/call/call_record.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
-import 'package:voip_env/feature/call/ongoing_call_service.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
 import 'package:voip_env/feature/call/ringing_timeout_provider.dart';
 import 'package:voip_env/feature/call/sdp_negotiation_state.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
+import 'package:voip_env/feature/call/system_call_service.dart';
 
 const _roomId = 'room';
 const _peerUid = 'peer';
@@ -41,16 +43,20 @@ const _manualInProgress = CallInProgress(
   mode: CallMode.manual,
 );
 
-class _FakeOngoingCallService implements OngoingCallService {
-  _FakeOngoingCallService(this._log);
+class _FakeSystemCallService implements SystemCallService {
+  _FakeSystemCallService(this._log, {this.leftovers = const []});
   final List<String> _log;
-  final requests = StreamController<String>.broadcast(sync: true);
+  final List<LeftoverCall> leftovers;
+  final controller = StreamController<SystemCallEvent>.broadcast(sync: true);
 
   @override
-  Future<List<String>> takeStaleCalls() async {
-    _log.add('takeStaleCalls');
-    return const ['stale-1', 'stale-2'];
-  }
+  Stream<SystemCallEvent> get events => controller.stream;
+
+  @override
+  Future<List<LeftoverCall>> leftoverCalls() async => leftovers;
+
+  @override
+  Future<void> handleMessage(CallMessage message) async {}
 
   @override
   Future<void> start({
@@ -64,18 +70,29 @@ class _FakeOngoingCallService implements OngoingCallService {
 
   @override
   Future<void> stop(String roomId) async => _log.add('stop($roomId)');
-
-  @override
-  Stream<String> get endRequests => requests.stream;
 }
 
 class _FakeSignalingClient implements SignalingClient {
   _FakeSignalingClient(this._log);
   final List<String> _log;
 
+  int acceptStatusCode = 200;
+
   @override
-  Future<SignalingApiResult> endCall({required String roomId}) async {
-    _log.add('endCall($roomId)');
+  Future<SignalingApiResult> acceptCall({required String roomId}) async {
+    _log.add('acceptCall($roomId)');
+    return SignalingApiResult(
+      statusCode: acceptStatusCode,
+      body: const {'iceServers': <Map<String, dynamic>>[]},
+    );
+  }
+
+  @override
+  Future<SignalingApiResult> endCall({
+    required String roomId,
+    bool onlyWhileCalling = false,
+  }) async {
+    _log.add(onlyWhileCalling ? 'decline($roomId)' : 'endCall($roomId)');
     return SignalingApiResult(statusCode: 200, body: const {});
   }
 
@@ -110,7 +127,7 @@ final _uiStateProvider = NotifierProvider<_UiStateNotifier, CallUiState>(
 
 void main() {
   late List<String> log;
-  late _FakeOngoingCallService service;
+  late _FakeSystemCallService service;
   late StreamController<int?> peerDisconnectedAt;
   late _FakeConnectionNotifier connection;
 
@@ -120,7 +137,7 @@ void main() {
   ) {
     fakeAsync((async) {
       log = [];
-      service = _FakeOngoingCallService(log);
+      service = _FakeSystemCallService(log);
       peerDisconnectedAt = StreamController();
       final container = ProviderContainer(
         overrides: [
@@ -128,7 +145,7 @@ void main() {
           callUiStateProvider.overrideWith(
             (ref) => ref.watch(_uiStateProvider),
           ),
-          ongoingCallServiceProvider.overrideWithValue(service),
+          systemCallServiceProvider.overrideWithValue(service),
           signalingClientProvider.overrideWithValue(_FakeSignalingClient(log)),
           disconnectedAtProvider(
             _peer,
@@ -169,11 +186,11 @@ void main() {
   test('通知から終了すると、終了APIを呼ぶ', () {
     run((async, show) {
       show(_voipInProgress);
-      service.requests.add('other-room');
+      service.controller.add(const SystemCallEnded('other-room'));
       async.flushMicrotasks();
       expect(log, isNot(contains(startsWith('endCall'))));
 
-      service.requests.add(_roomId);
+      service.controller.add(const SystemCallEnded(_roomId));
       async.flushMicrotasks();
       expect(log.last, 'endCall(room)');
     });
@@ -183,7 +200,7 @@ void main() {
     run((async, show) {
       show(_voipInProgress);
       show(const CallIdle());
-      service.requests.add(_roomId);
+      service.controller.add(const SystemCallEnded(_roomId));
       async.flushMicrotasks();
       expect(log, isNot(contains('endCall(room)')));
     });
@@ -206,18 +223,86 @@ void main() {
     });
   });
 
-  test('起動時に、前回終わらせられなかった通話をサーバーでも終わらせる', () async {
-    final log = <String>[];
-    final container = ProviderContainer.test(
-      overrides: [
-        ongoingCallServiceProvider.overrideWithValue(
-          _FakeOngoingCallService(log),
-        ),
-        signalingClientProvider.overrideWithValue(_FakeSignalingClient(log)),
-      ],
-    );
-    await endStaleCalls(container);
-    expect(log, ['takeStaleCalls', 'endCall(stale-1)', 'endCall(stale-2)']);
+  group('着信画面と起動時の処理', () {
+    late _FakeSignalingClient client;
+
+    ProviderContainer createContainer({
+      List<LeftoverCall> leftovers = const [],
+      bool canUseMicrophone = true,
+    }) {
+      log = [];
+      service = _FakeSystemCallService(log, leftovers: leftovers);
+      client = _FakeSignalingClient(log);
+      final container = ProviderContainer.test(
+        overrides: [
+          systemCallServiceProvider.overrideWithValue(service),
+          signalingClientProvider.overrideWithValue(client),
+          callPermissionsRequesterProvider.overrideWithValue(
+            () async => canUseMicrophone,
+          ),
+        ],
+      );
+      container.listen(currentCallProvider, (_, _) {});
+      container.listen(systemCallEventsProvider, (_, _) {});
+      return container;
+    }
+
+    test('着信画面で応答すると、応答APIを呼んで通話を始める', () async {
+      final container = createContainer();
+      service.controller.add(const SystemCallAccepted(_roomId));
+      await pumpEventQueue();
+      expect(log, ['acceptCall(room)']);
+      expect(container.read(currentCallProvider)?.roomId, _roomId);
+    });
+
+    test('別の端末で先に応答していた場合は、サービスを止め、通話は切らない', () async {
+      final container = createContainer();
+      client.acceptStatusCode = 409;
+      service.controller.add(const SystemCallAccepted(_roomId));
+      await pumpEventQueue();
+      expect(log, ['acceptCall(room)', 'stop(room)']);
+      expect(container.read(currentCallProvider), isNull);
+    });
+
+    test('マイクを使えない場合は、応答せずに拒否する', () async {
+      final container = createContainer(canUseMicrophone: false);
+      service.controller.add(const SystemCallAccepted(_roomId));
+      await pumpEventQueue();
+      expect(log, ['decline(room)', 'stop(room)']);
+      expect(container.read(currentCallProvider), isNull);
+    });
+
+    test('着信画面で拒否すると、呼び出し中の場合だけ終了するAPIを呼ぶ', () async {
+      createContainer();
+      service.controller.add(const SystemCallDeclined(_roomId));
+      await pumpEventQueue();
+      expect(log, ['decline(room)']);
+    });
+
+    test('アプリの終了中に応答した着信は、起動時に応答の処理をする', () async {
+      final container = createContainer(
+        leftovers: [(roomId: _roomId, isIncoming: true, isAccepted: true)],
+      );
+      await resumeLeftoverCalls(container);
+      expect(log, ['acceptCall(room)']);
+      expect(container.read(currentCallProvider)?.roomId, _roomId);
+    });
+
+    test('起動時にまだ鳴っている着信には、何もしない', () async {
+      final container = createContainer(
+        leftovers: [(roomId: _roomId, isIncoming: true, isAccepted: false)],
+      );
+      await resumeLeftoverCalls(container);
+      expect(log, isEmpty);
+    });
+
+    test('前回終わらせられなかった発信は、端末とサーバーの両方で終わらせる', () async {
+      final container = createContainer(
+        leftovers: [(roomId: _roomId, isIncoming: false, isAccepted: true)],
+      );
+      await resumeLeftoverCalls(container);
+      expect(log, ['stop(room)', 'endCall(room)']);
+    });
   });
 
   test('手動の通話では、サービスを動かさず接続だけを保つ', () {
