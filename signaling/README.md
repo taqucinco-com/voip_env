@@ -100,6 +100,23 @@ make deploy
 
 coturnは手元での検証用のため、Cloud Runには`TURN_HOST`と`TURN_SECRET`を渡さない。
 
+### 終了した通話の記録の削除
+
+`calls/{roomId}`は通話が終わっても残るため、Cloud Schedulerが1時間ごとに`/api/maintenance/delete-ended-calls`を呼び出し、終了（`status: "ended"`）から1時間以上たった記録を削除する。設計の理由は`docs/adrs/202612262008-delete-ended-calls-by-scheduled-batch.md`を参照。
+
+検索に`database.rules.json`の`.indexOn`を使うため、先に下記の「Realtime Databaseルールのデプロイ」を行う。設定がないと、呼び出しはエラーになる。
+
+ジョブの登録は、デプロイ後に1回だけリポジトリルートで実行する。実行間隔などを変えた場合は、もう一度実行すると更新される。
+
+```sh
+make schedule-cleanup
+
+# すぐに実行して動作を確認する
+gcloud scheduler jobs run delete-ended-calls --project=voip-env --location=us-central1
+```
+
+`calling`や`active`のまま残った記録（通話中にアプリが強制終了した場合など）は対象外。ルートのREADMEの「確認フロー」の手順で手動で戻す。
+
 ### アクセスログの確認
 
 Cloud Runへのリクエストは、クライアントのIPアドレスも含めてCloud Loggingに自動で記録される。閲覧には`roles/logging.viewer`か、同じ権限を含むロール（`roles/firebase.admin`など）が必要。
@@ -123,6 +140,8 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 | POST     | `/api/calls/start`          | 発信。body: `{ "calleeUid": string, "groupId": string }`          |
 | POST     | `/api/calls/[roomId]/accept`| 応答（`calling` → `active`）                                     |
 | POST     | `/api/calls/[roomId]/end`   | 終了（拒否/発信取消/通話終了を1本に統合。理由はサーバー側で導出） |
+
+`/api/maintenance/delete-ended-calls`はCloud Scheduler専用で、Firebase IDトークンでは呼び出せない。
 
 Offer/Answer/ICE Candidateの交換はAPIを経由せず、クライアントが`calls/{roomId}`配下に直接読み書きする。
 

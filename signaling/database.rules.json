@@ -19,6 +19,7 @@
       }
     },
     "calls": {
+      ".indexOn": ["endedAt"],
       "$roomId": {
         ".read": "auth != null && (data.child('caller').val() === auth.uid || data.child('callee').val() === auth.uid)",
         "groupId": { ".write": false },

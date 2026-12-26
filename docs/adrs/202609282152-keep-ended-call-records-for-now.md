@@ -2,7 +2,7 @@
 
 ## ステータス
 
-承認済み（`docs/adrs/202609271801-call-room-schema-and-signaling-endpoints.md`の影響・トレードオフで先送りしていた「アーカイブ・削除方針」についての決定）
+承認済み（`docs/adrs/202609271801-call-room-schema-and-signaling-endpoints.md`の影響・トレードオフで先送りしていた「アーカイブ・削除方針」についての決定）。未設計としていた削除の仕組みは`docs/adrs/202612262008-delete-ended-calls-by-scheduled-batch.md`で決定
 
 ## コンテキスト
 
