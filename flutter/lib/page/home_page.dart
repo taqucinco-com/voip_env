@@ -37,7 +37,6 @@ class HomePage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authStateChangesProvider).value;
-    final authorizer = ref.watch(authFacadeProvider);
     final signalingClient = ref.watch(signalingClientProvider);
     final callUiState = ref.watch(callUiStateProvider);
     final asyncAction = useAsyncAction(context);
@@ -51,14 +50,6 @@ class HomePage extends HookConsumerWidget {
     final connection = connectionProvider == null
         ? null
         : ref.watch(connectionProvider);
-
-    useEffect(() {
-      Future.microtask(() async {
-        final idToken = await authorizer.getIdToken();
-        debugPrint('ID Token: $idToken');
-      });
-      return null;
-    }, [user]);
 
     useEffect(() {
       requestNotificationPermission();

@@ -336,8 +336,8 @@ firebase projects:list
       "endedReason": null,           // "rejected" | "cancelled" | "hangup" | "disconnected"（ended時のみ）
       "endedBy": null,               // 終了操作をしたuid（ended時のみ）
       "createdAt": 0, "answeredAt": null, "endedAt": null,
-      "offer": { "sdp": "...", "createdAt": 0 },   // callerのみ書き込み可
-      "answer": { "sdp": "...", "createdAt": 0 },  // calleeのみ書き込み可
+      "offer": { "sdp": "...", "createdAt": 0 },   // callerのみAPIで送信できる
+      "answer": { "sdp": "...", "createdAt": 0 },  // calleeのみAPIで送信できる
       "iceCandidates": {
         "caller": { "-pushKey": { "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0, "createdAt": 0 } },
         "callee": { "-pushKey": { "...": "..." } }
@@ -351,23 +351,26 @@ firebase projects:list
 - `users/{uid}/status`: `online` / `busy`。`busy`の相手には新規発信できない
 - `users/{uid}/incomingCall`: 着信通知。calleeが監視し、着信ダイアログの表示に使う
 - `devices/{deviceId}`: 着信を通知する端末とFCMトークン。端末ごとに1件とし、別のアカウントでログインすると持ち主が入れ替わる。読み書きはAPIだけが行い、クライアントからは読めない
-- `calls/{roomId}`: 通話セッション本体。`status`/`endedReason`/`endedBy`など管理フィールドは`start`/`accept`/`end` APIのみが書き込む（クライアントの直接書き込みは不可）。`offer`/`answer`/`iceCandidates`はcaller/callee本人がクライアントから直接書き込む（詳細は次項）
+- `calls/{roomId}`: 通話セッション本体。`status`/`endedReason`/`endedBy`など管理フィールドは`start`/`accept`/`end` APIのみが書き込む（クライアントの直接書き込みは不可）。`offer`/`answer`/`iceCandidates`も同様に、`offer`/`answer`/`ice-candidates` APIのみが書き込む（詳細は次項）
 - `calls/{roomId}/disconnectedAt/{uid}`: 参加者の接続が切れた時刻。アプリが`onDisconnect()`で予約しておき、強制終了や圏外で接続が切れるとRealtime Databaseのサーバーが書き込む。再接続すると消える。相手のアプリは、これが20秒続くと`end` APIを呼んで通話を終わらせる（理由は`docs/adrs/202612262040-end-call-when-peer-disconnects.md`を参照）
 
 #### API（signaling server）
 
-通話開始・応答・終了はクライアントの直接DB書き込みではなく、`signaling/`が提供するAPIを経由する。詳細は`signaling/README.md`を参照。
+通話開始・応答・終了と、Offer/Answer/ICE Candidateの送信は、クライアントの直接DB書き込みではなく、`signaling/`が提供するAPIを経由する。詳細は`signaling/README.md`を参照。
 
 - `POST /api/calls/start`: 発信（グループ所属確認・busy判定・roomId発行・TURN資格情報発行）
 - `POST /api/calls/[roomId]/accept`: 応答（`calling`→`active`）
 - `POST /api/calls/[roomId]/end`: 終了（拒否/発信取消/通話終了のいずれもこの1本に集約。理由はサーバー側で導出）
+- `POST /api/calls/[roomId]/offer`: Offerの送信（callerのみ）
+- `POST /api/calls/[roomId]/answer`: Answerの送信（calleeのみ）
+- `POST /api/calls/[roomId]/ice-candidates`: ICE Candidateの送信（1件ずつ）
 - `PUT /api/devices/[deviceId]`、`DELETE /api/devices/[deviceId]`: 着信を受ける端末の登録（ログイン時、トークンの更新時）と削除（ログアウト時）
 
-Offer/Answer/ICE Candidateの交換はAPIを経由せず、発行された`roomId`を使ってクライアント同士が`calls/{roomId}`配下に直接読み書きする（セキュリティルールで境界を強制）。
+相手が送ったOffer/Answer/ICE Candidateは、クライアントが`calls/{roomId}`を監視して受け取る。書き込みはAPI、監視と読み取りはクライアントが担う（理由は`docs/adrs/202609282210-unify-call-writes-through-api.md`を参照）。
 
 #### rule
 
-Realtime Databaseのセキュリティルールは`database.rules.json`（リポジトリルート）で管理する。`status`等の管理フィールドはAPI（Admin SDK）からのみ書き込み可能（クライアントの直接書き込みは不可）で、`offer`/`answer`/`iceCandidates`はcaller/callee本人のみ直接書き込みできる。デプロイ手順・Admin SDKのセットアップ手順は`signaling/README.md`を参照。
+Realtime Databaseのセキュリティルールは`signaling/database.rules.json`で管理する。書き込みはAPI（Admin SDK）からのみ可能で、クライアントの直接書き込みは、参加者本人による`calls/{roomId}/disconnectedAt/{uid}`だけを許可する。デプロイ手順・Admin SDKのセットアップ手順は`signaling/README.md`を参照。
 
 # 確認フロー
 

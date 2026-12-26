@@ -24,9 +24,7 @@ class AuthorizationFacadeImpl implements AuthorizationFacade {
         if (kDebugMode) print('No user is currently signed in.');
         return null;
       }
-      final String? idToken = await user.getIdToken();
-      if (kDebugMode) print('User idToken successfully retrieved! $idToken');
-      return idToken;
+      return await user.getIdToken();
     } catch (e) {
       if (kDebugMode) print('Failed to get idToken: $e');
       return null;
