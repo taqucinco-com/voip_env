@@ -115,7 +115,7 @@ make schedule-cleanup
 gcloud scheduler jobs run delete-ended-calls --project=voip-env --location=us-central1
 ```
 
-`calling`や`active`のまま残った記録（通話中にアプリが強制終了した場合など）は対象外。ルートのREADMEの「確認フロー」の手順で手動で戻す。
+`calling`や`active`の記録は対象外。片方のアプリが強制終了した場合は相手のアプリが通話を終わらせるが、双方が同時に終了した場合などは残るため、ルートのREADMEの「確認フロー」の手順で手動で戻す。
 
 ### アクセスログの確認
 

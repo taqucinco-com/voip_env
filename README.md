@@ -328,7 +328,7 @@ firebase projects:list
     "room_xyz123": {
       "groupId": "group_101", "caller": "uid_A", "callee": "uid_B",
       "status": "calling",           // "calling" | "active" | "ended"
-      "endedReason": null,           // "rejected" | "cancelled" | "hangup"（ended時のみ）
+      "endedReason": null,           // "rejected" | "cancelled" | "hangup" | "disconnected"（ended時のみ）
       "endedBy": null,               // 終了操作をしたuid（ended時のみ）
       "createdAt": 0, "answeredAt": null, "endedAt": null,
       "offer": { "sdp": "...", "createdAt": 0 },   // callerのみ書き込み可
@@ -346,6 +346,7 @@ firebase projects:list
 - `users/{uid}/status`: `online` / `busy`。`busy`の相手には新規発信できない
 - `users/{uid}/incomingCall`: 着信通知。calleeが監視し、着信ダイアログの表示に使う
 - `calls/{roomId}`: 通話セッション本体。`status`/`endedReason`/`endedBy`など管理フィールドは`start`/`accept`/`end` APIのみが書き込む（クライアントの直接書き込みは不可）。`offer`/`answer`/`iceCandidates`はcaller/callee本人がクライアントから直接書き込む（詳細は次項）
+- `calls/{roomId}/disconnectedAt/{uid}`: 参加者の接続が切れた時刻。アプリが`onDisconnect()`で予約しておき、強制終了や圏外で接続が切れるとRealtime Databaseのサーバーが書き込む。再接続すると消える。相手のアプリは、これが20秒続くと`end` APIを呼んで通話を終わらせる（理由は`docs/adrs/202612262040-end-call-when-peer-disconnects.md`を参照）
 
 #### API（signaling server）
 
