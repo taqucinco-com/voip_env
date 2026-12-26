@@ -6,7 +6,10 @@ SERVICE_ACCOUNT_FILE := signaling/secrets/firebase-service-account.json
 
 ACCESS_SECRET := gcloud secrets versions access latest --project=$(GCP_PROJECT)
 
-.PHONY: secret secret-env secret-service-account
+NETWORK_INTERFACE ?= en0
+FLUTTER_ENV_FILE := flutter/.env.local
+
+.PHONY: secret secret-env secret-service-account client-host signaling
 
 # Secret Managerから秘密情報を取得し、.envとサービスアカウントの鍵を生成する。
 # 実行にはgcloudへのログインとroles/secretmanager.secretAccessorが必要。
@@ -40,3 +43,27 @@ secret-service-account:
 	mkdir -p $(dir $(SERVICE_ACCOUNT_FILE)); \
 	mv "$$tmp" $(SERVICE_ACCOUNT_FILE); \
 	echo "$(SERVICE_ACCOUNT_FILE) を生成しました"
+
+# モバイルアプリが接続するシグナリングサーバーのアドレスとして、このMacのLAN内IPアドレスを
+# $(FLUTTER_ENV_FILE) に書き込む。アプリには--dart-define-from-fileで渡す。
+# 別のアドレスにする場合は make client-host SIGNALING_HOST=192.168.0.10 のように指定する。
+# 既存のファイルがあればSIGNALING_HOST以外の行は残す。
+client-host:
+	@set -eu; \
+	host="$(SIGNALING_HOST)"; \
+	if [ -z "$$host" ]; then \
+	  host=$$(ipconfig getifaddr $(NETWORK_INTERFACE)) || { \
+	    echo "エラー: $(NETWORK_INTERFACE) のIPアドレスを取得できません。NETWORK_INTERFACE=en1 のように指定してください" >&2; exit 1; }; \
+	fi; \
+	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	if [ -f $(FLUTTER_ENV_FILE) ]; then grep -v '^SIGNALING_HOST=' $(FLUTTER_ENV_FILE) > "$$tmp" || true; fi; \
+	echo "SIGNALING_HOST=$$host" >> "$$tmp"; \
+	mv "$$tmp" $(FLUTTER_ENV_FILE); \
+	echo "接続先を $${host} に設定しました（$(FLUTTER_ENV_FILE)）。アプリの再ビルドが必要です"
+
+# シグナリングサーバー（Next.js）をDockerを使わずに起動する。
+# Next.jsはsignaling/配下の.envしか読まないため、リポジトリルートの.envを環境変数として渡す。
+# シェルのsourceではなくNodeで読み込むのは、値に含まれる記号がシェルに解釈されるのを避けるため。
+signaling:
+	@if [ ! -f $(ENV_FILE) ]; then echo "エラー: $(ENV_FILE) がありません。先に make secret を実行してください" >&2; exit 1; fi
+	@node -e 'process.loadEnvFile("$(ENV_FILE)"); require("child_process").spawn("npm", ["--prefix", "signaling", "run", "dev"], { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1))'
