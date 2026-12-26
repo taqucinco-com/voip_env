@@ -9,7 +9,16 @@ ACCESS_SECRET := gcloud secrets versions access latest --project=$(GCP_PROJECT)
 NETWORK_INTERFACE ?= en0
 FLUTTER_ENV_FILE := flutter/.env.local
 
-.PHONY: secret secret-env secret-service-account client-host signaling
+# どのPCから実行しても同じサービスを更新するように、サービス名とリージョンを固定する。
+# 1回のAPI呼び出しでRealtime Databaseと何度も往復するため、データベースと同じリージョンに置く。
+CLOUD_RUN_SERVICE := signaling
+CLOUD_RUN_REGION := us-central1
+CLOUD_RUN_SERVICE_ACCOUNT := signaling-sa@$(GCP_PROJECT).iam.gserviceaccount.com
+# クラウド上にcoturnがないため、名前解決できない予約済みドメインを仮の値にする。
+# 未設定にしないのは、TURN_HOSTがないと発信APIがエラーになるため。
+CLOUD_TURN_HOST ?= turn.invalid:3478
+
+.PHONY: secret secret-env secret-service-account client-host signaling deploy
 
 # Secret Managerから秘密情報を取得し、.envとサービスアカウントの鍵を生成する。
 # 実行にはgcloudへのログインとroles/secretmanager.secretAccessorが必要。
@@ -67,3 +76,23 @@ client-host:
 signaling:
 	@if [ ! -f $(ENV_FILE) ]; then echo "エラー: $(ENV_FILE) がありません。先に make secret を実行してください" >&2; exit 1; fi
 	@node -e 'process.loadEnvFile("$(ENV_FILE)"); require("child_process").spawn("npm", ["--prefix", "signaling", "run", "dev"], { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1))'
+
+# シグナリングサーバーをCloud Runにデプロイする。初回はサービスを作成し、以降は同じサービスを更新する。
+# ビルドはCloud Buildで行うため、手元にDockerや.env、鍵ファイルは要らない。
+# --no-invoker-iam-checkでCloud Run側の認証を外すのは、モバイルアプリから直接呼び出すため。
+# 呼び出し元の確認は、各APIがFirebaseのIDトークンを検証して行う。
+deploy:
+	@set -eu; \
+	if ! gcloud auth print-access-token > /dev/null 2>&1; then \
+	  echo "エラー: gcloudにログインしていません。gcloud auth login を実行してください" >&2; exit 1; \
+	fi; \
+	echo "$$(gcloud config get-value account 2> /dev/null) で $(GCP_PROJECT) の $(CLOUD_RUN_SERVICE)（$(CLOUD_RUN_REGION)）にデプロイします"
+	gcloud run deploy $(CLOUD_RUN_SERVICE) \
+	  --source=signaling \
+	  --project=$(GCP_PROJECT) \
+	  --region=$(CLOUD_RUN_REGION) \
+	  --service-account=$(CLOUD_RUN_SERVICE_ACCOUNT) \
+	  --set-env-vars=FIREBASE_DATABASE_URL=https://$(GCP_PROJECT)-default-rtdb.firebaseio.com,TURN_HOST=$(CLOUD_TURN_HOST) \
+	  --set-secrets=TURN_SECRET=TURN_SECRET:latest \
+	  --max-instances=3 \
+	  --no-invoker-iam-check

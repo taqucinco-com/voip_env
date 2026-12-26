@@ -8,8 +8,11 @@ export async function requireUid(request: Request): Promise<string> {
     throw new ApiError(401, "UNAUTHENTICATED", "Authorization: Bearer <idToken> is required");
   }
 
+  // 鍵ファイルの不足などサーバー側の設定の誤りを、トークンの誤り（401）として扱わないよう、
+  // tryの外で初期化する。
+  const auth = adminAuth();
   try {
-    const decoded = await adminAuth.verifyIdToken(match[1]);
+    const decoded = await auth.verifyIdToken(match[1]);
     return decoded.uid;
   } catch {
     throw new ApiError(401, "UNAUTHENTICATED", "idToken is invalid or expired");

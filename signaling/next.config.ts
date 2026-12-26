@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // 本番用イメージに、実行に必要なファイルだけを含めるため。
+  output: "standalone",
 };
 
 export default nextConfig;
