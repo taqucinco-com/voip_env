@@ -95,7 +95,7 @@ make deploy
 
 | サービスアカウント | ロール | 対象 | 用途 |
 | --- | --- | --- | --- |
-| `signaling-sa` | `roles/firebasedatabase.admin`、`roles/firebaseauth.admin` | プロジェクト | Firebaseへの接続 |
+| `signaling-sa` | `roles/firebasedatabase.admin`、`roles/firebaseauth.admin`、`roles/firebasecloudmessaging.admin` | プロジェクト | Firebaseへの接続、着信の通知 |
 | Compute Engineのデフォルト | `roles/run.builder` | プロジェクト | Cloud Buildでのビルド |
 
 coturnは手元での検証用のため、Cloud Runには`TURN_HOST`と`TURN_SECRET`を渡さない。
@@ -139,7 +139,11 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 | -------- | --------------------------- | ---------------------------------------------------------------- |
 | POST     | `/api/calls/start`          | 発信。body: `{ "calleeUid": string, "groupId": string, "mode"?: "voip" \| "manual" }`（省略時は`manual`）          |
 | POST     | `/api/calls/[roomId]/accept`| 応答（`calling` → `active`）                                     |
-| POST     | `/api/calls/[roomId]/end`   | 終了（拒否/発信取消/通話終了を1本に統合。理由はサーバー側で導出） |
+| POST     | `/api/calls/[roomId]/end`   | 終了（拒否/発信取消/通話終了を1本に統合。理由はサーバー側で導出）。body: `{ "onlyWhileCalling"?: boolean }`（`true`の場合、呼び出し中でなければ何もしない） |
+| PUT      | `/api/devices/[deviceId]`   | 着信を受ける端末の登録。body: `{ "token": string, "platform": "android" }` |
+| DELETE   | `/api/devices/[deviceId]`   | 端末の登録の削除                                                 |
+
+`mode`が`voip`の通話では、`start`で着信者のすべての端末に着信を、応答や終了で呼び出しが終わると鳴り止ませる知らせを、FCMの高優先度データメッセージで送る。
 
 `/api/maintenance/delete-ended-calls`はCloud Scheduler専用で、Firebase IDトークンでは呼び出せない。
 
@@ -177,7 +181,7 @@ firebase database:get /.settings/rules --project=voip-env
 | -------------- | -------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------- |
 | Realtime DB    | ルーム作成、SDP/ICEの書き込み、セキュリティルールをバイパスした読み書き     | Firebase Realtime Database 管理者   | `roles/firebasedatabase.admin`      |
 | Firebase Auth  | クライアントから送られたID Tokenの検証、カスタムトークン発行、ユーザー検索  | Firebase Authentication 管理者      | `roles/firebaseauth.admin`          |
-| FCM (Push通知) | 未実装                                                                      | -                                    | -                                    |
+| FCM (Push通知) | 着信の通知 | Firebase Cloud Messaging 管理者 | `roles/firebasecloudmessaging.admin` |
 
 ## データセット
 

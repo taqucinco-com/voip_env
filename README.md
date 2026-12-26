@@ -324,6 +324,10 @@ firebase projects:list
       "incomingCall": { "roomId": "room_xyz123", "callerUid": "uid_A", "groupId": "group_101", "createdAt": 0 }
     }
   },
+  "devices": {
+    // 着信を通知する端末。キーはFirebaseのインストールID
+    "fid_abc": { "uid": "uid_B", "token": "（FCMトークン）", "platform": "android", "updatedAt": 0 }
+  },
   "calls": {
     "room_xyz123": {
       "groupId": "group_101", "caller": "uid_A", "callee": "uid_B",
@@ -346,6 +350,7 @@ firebase projects:list
 - `groups/{groupId}/members`: グループに属するuidの一覧。同じグループのユーザー同士のみ通話可能（`start` APIがチェック）
 - `users/{uid}/status`: `online` / `busy`。`busy`の相手には新規発信できない
 - `users/{uid}/incomingCall`: 着信通知。calleeが監視し、着信ダイアログの表示に使う
+- `devices/{deviceId}`: 着信を通知する端末とFCMトークン。端末ごとに1件とし、別のアカウントでログインすると持ち主が入れ替わる。読み書きはAPIだけが行い、クライアントからは読めない
 - `calls/{roomId}`: 通話セッション本体。`status`/`endedReason`/`endedBy`など管理フィールドは`start`/`accept`/`end` APIのみが書き込む（クライアントの直接書き込みは不可）。`offer`/`answer`/`iceCandidates`はcaller/callee本人がクライアントから直接書き込む（詳細は次項）
 - `calls/{roomId}/disconnectedAt/{uid}`: 参加者の接続が切れた時刻。アプリが`onDisconnect()`で予約しておき、強制終了や圏外で接続が切れるとRealtime Databaseのサーバーが書き込む。再接続すると消える。相手のアプリは、これが20秒続くと`end` APIを呼んで通話を終わらせる（理由は`docs/adrs/202612262040-end-call-when-peer-disconnects.md`を参照）
 
@@ -356,6 +361,7 @@ firebase projects:list
 - `POST /api/calls/start`: 発信（グループ所属確認・busy判定・roomId発行・TURN資格情報発行）
 - `POST /api/calls/[roomId]/accept`: 応答（`calling`→`active`）
 - `POST /api/calls/[roomId]/end`: 終了（拒否/発信取消/通話終了のいずれもこの1本に集約。理由はサーバー側で導出）
+- `PUT /api/devices/[deviceId]`、`DELETE /api/devices/[deviceId]`: 着信を受ける端末の登録（ログイン時、トークンの更新時）と削除（ログアウト時）
 
 Offer/Answer/ICE Candidateの交換はAPIを経由せず、発行された`roomId`を使ってクライアント同士が`calls/{roomId}`配下に直接読み書きする（セキュリティルールで境界を強制）。
 

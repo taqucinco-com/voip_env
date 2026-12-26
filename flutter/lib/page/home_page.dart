@@ -4,6 +4,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
+import 'package:voip_env/feature/call/call_actions_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_permissions.dart';
 import 'package:voip_env/feature/call/call_record.dart';
@@ -12,6 +13,7 @@ import 'package:voip_env/feature/call/call_ui_state.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
+import 'package:voip_env/feature/device/device_registration_provider.dart';
 import 'package:voip_env/test_config.dart';
 import 'package:voip_env/widget/call_signaling_debug_panel.dart';
 import 'package:voip_env/widget/call_status_indicator.dart';
@@ -57,6 +59,16 @@ class HomePage extends HookConsumerWidget {
       });
       return null;
     }, [user]);
+
+    useEffect(() {
+      requestNotificationPermission();
+      return null;
+    }, const []);
+
+    Future<void> handleSignOut() async {
+      await ref.read(deviceRegistrarProvider).unregister();
+      await ref.read(authFacadeProvider).signOut();
+    }
 
     void showApiError(SignalingApiResult result) {
       if (!context.mounted) {
@@ -107,13 +119,11 @@ class HomePage extends HookConsumerWidget {
       if (!await ensureCallPermissions()) {
         return;
       }
-      final result = await signalingClient.acceptCall(roomId: roomId);
-      if (result.isSuccess) {
-        ref
-            .read(currentCallProvider.notifier)
-            .track(roomId: roomId, iceServers: _iceServersFrom(result));
-      } else {
-        showApiError(result);
+      final isAccepted = await ref.read(callActionsProvider).accept(roomId);
+      if (!isAccepted && context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('この着信には応答できませんでした')));
       }
     });
 
@@ -204,11 +214,13 @@ class HomePage extends HookConsumerWidget {
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: const Text('Home'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'ログアウト',
-            onPressed: () async => await ref.read(authFacadeProvider).signOut(),
-          ),
+          // 通話中の画面はロック画面の上にも表示されるため、通話の操作だけを出す。
+          if (callUiState is CallIdle)
+            IconButton(
+              icon: const Icon(Icons.logout),
+              tooltip: 'ログアウト',
+              onPressed: handleSignOut,
+            ),
         ],
       ),
       body: Center(

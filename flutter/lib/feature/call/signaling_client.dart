@@ -42,7 +42,18 @@ abstract interface class SignalingClient {
 
   Future<SignalingApiResult> acceptCall({required String roomId});
 
-  Future<SignalingApiResult> endCall({required String roomId});
+  // onlyWhileCallingがtrueの場合、呼び出し中でなければ何も変えない。
+  Future<SignalingApiResult> endCall({
+    required String roomId,
+    bool onlyWhileCalling = false,
+  });
+
+  Future<SignalingApiResult> registerDevice({
+    required String deviceId,
+    required String token,
+  });
+
+  Future<SignalingApiResult> unregisterDevice({required String deviceId});
 
   Future<SignalingApiResult> submitOffer({
     required String roomId,
@@ -71,20 +82,28 @@ class SignalingClientImpl implements SignalingClient {
   Future<SignalingApiResult> _post({
     required String path,
     Map<String, dynamic>? body,
+  }) => _send(method: 'POST', path: path, body: body);
+
+  Future<SignalingApiResult> _send({
+    required String method,
+    required String path,
+    Map<String, dynamic>? body,
   }) async {
     final idToken = await _authorizationFacade.getIdToken();
     if (idToken == null) {
       throw StateError('idToken is not available. User is not signed in.');
     }
 
-    final response = await http.post(
-      Uri.parse('${_signalingBaseUrl()}$path'),
-      headers: {
-        'Authorization': 'Bearer $idToken',
-        'Content-Type': 'application/json',
-      },
-      body: body == null ? null : jsonEncode(body),
-    );
+    final request =
+        http.Request(method, Uri.parse('${_signalingBaseUrl()}$path'))
+          ..headers.addAll({
+            'Authorization': 'Bearer $idToken',
+            'Content-Type': 'application/json',
+          });
+    if (body != null) {
+      request.body = jsonEncode(body);
+    }
+    final response = await http.Response.fromStream(await request.send());
 
     debugPrint(
       'Signaling API response ($path): ${response.statusCode} ${response.body}',
@@ -114,8 +133,31 @@ class SignalingClientImpl implements SignalingClient {
   }
 
   @override
-  Future<SignalingApiResult> endCall({required String roomId}) {
-    return _post(path: '/api/calls/$roomId/end');
+  Future<SignalingApiResult> endCall({
+    required String roomId,
+    bool onlyWhileCalling = false,
+  }) {
+    return _post(
+      path: '/api/calls/$roomId/end',
+      body: {'onlyWhileCalling': onlyWhileCalling},
+    );
+  }
+
+  @override
+  Future<SignalingApiResult> registerDevice({
+    required String deviceId,
+    required String token,
+  }) {
+    return _send(
+      method: 'PUT',
+      path: '/api/devices/$deviceId',
+      body: {'token': token, 'platform': 'android'},
+    );
+  }
+
+  @override
+  Future<SignalingApiResult> unregisterDevice({required String deviceId}) {
+    return _send(method: 'DELETE', path: '/api/devices/$deviceId');
   }
 
   @override

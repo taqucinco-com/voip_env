@@ -1,6 +1,7 @@
 import { ServerValue } from "firebase-admin/database";
 import { adminDb } from "@/lib/firebase-admin";
 import { ApiError } from "@/lib/api-error";
+import { sendCallMessage } from "@/lib/push";
 import { buildIceServers, type IceServer } from "@/lib/turn-credentials";
 
 type CallStatus = "calling" | "active" | "ended";
@@ -91,7 +92,19 @@ export async function startCall(
     },
   });
 
+  if (mode === "voip") {
+    // Cloud Runはレスポンスを返した後の処理を保証しないため、送信の完了を待つ。
+    await sendCallMessage(calleeUid, { type: "incoming", roomId, callerUid });
+  }
+
   return { roomId, iceServers: buildIceServers(callerUid) };
+}
+
+// 着信者のすべての端末を鳴り止ませる。
+async function stopRinging(roomId: string, call: CallRecord, reason: string): Promise<void> {
+  if (call.mode === "voip") {
+    await sendCallMessage(call.callee, { type: "stop", roomId, callerUid: call.caller, reason });
+  }
 }
 
 async function getCallOrThrow(roomId: string): Promise<CallRecord> {
@@ -131,6 +144,7 @@ export async function acceptCall(
     [`calls/${roomId}/answeredAt`]: ServerValue.TIMESTAMP,
     [`users/${uid}/incomingCall`]: null,
   });
+  await stopRinging(roomId, call, "answered");
 
   return { iceServers: buildIceServers(uid) };
 }
@@ -142,10 +156,13 @@ function endReasonByOperation(call: CallRecord, uid: string): EndReason {
   return uid === call.callee ? "rejected" : "cancelled";
 }
 
+// onlyWhileCalling: 呼び出し中の場合だけ終了する。着信画面からの拒否は遅れて届くことがあり、
+// その間に別の端末で応答した通話を切ってしまわないようにする。
 export async function endCall(
   uid: string,
   roomId: string,
-): Promise<{ status: "ended"; reason: EndReason }> {
+  { onlyWhileCalling = false }: { onlyWhileCalling?: boolean } = {},
+): Promise<{ status: CallStatus; reason: EndReason | null }> {
   const call = await getCallOrThrow(roomId);
   if (call.caller !== uid && call.callee !== uid) {
     throw new ApiError(403, "NOT_CALL_PARTICIPANT", "uid is not a participant of this call");
@@ -155,18 +172,22 @@ export async function endCall(
     return { status: "ended", reason: call.endedReason ?? "hangup" };
   }
 
+  if (onlyWhileCalling && call.status !== "calling") {
+    return { status: call.status, reason: null };
+  }
+
   const peerUid = uid === call.caller ? call.callee : call.caller;
   const reason = call.disconnectedAt?.[peerUid] ? "disconnected" : endReasonByOperation(call, uid);
 
   const statusRef = adminDb().ref(`calls/${roomId}/status`);
   const result = await statusRef.transaction((current) =>
-    current === "ended" ? undefined : "ended",
+    current === "ended" || (onlyWhileCalling && current === "active") ? undefined : "ended",
   );
 
   if (!result.committed) {
-    // 別リクエストが先にendedへ遷移させたレース: 現在値を読み直して冪等に返す
+    // 別リクエストが先に状態を変えたレース: 現在値を読み直して冪等に返す
     const latest = await getCallOrThrow(roomId);
-    return { status: "ended", reason: latest.endedReason ?? "hangup" };
+    return { status: latest.status, reason: latest.endedReason ?? null };
   }
 
   await adminDb().ref().update({
@@ -177,6 +198,9 @@ export async function endCall(
     [`users/${call.callee}/status`]: "online",
     [`users/${call.callee}/incomingCall`]: null,
   });
+  if (call.status === "calling") {
+    await stopRinging(roomId, call, reason);
+  }
 
   return { status: "ended", reason };
 }

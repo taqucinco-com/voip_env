@@ -18,6 +18,11 @@
         }
       }
     },
+    "devices": {
+      ".indexOn": ["uid"],
+      ".read": false,
+      ".write": false
+    },
     "calls": {
       ".indexOn": ["endedAt"],
       "$roomId": {

@@ -1,6 +1,7 @@
 import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { getDatabase, type Database } from "firebase-admin/database";
+import { getMessaging, type Messaging } from "firebase-admin/messaging";
 
 // サービスアカウントの秘密鍵ファイルは signaling/secrets/firebase-service-account.json
 // に配置する（.gitignore対象、docker-compose上は ./signaling:/app のマウントで
@@ -36,4 +37,8 @@ export function adminAuth(): Auth {
 
 export function adminDb(): Database {
   return getDatabase(getAdminApp());
+}
+
+export function adminMessaging(): Messaging {
+  return getMessaging(getAdminApp());
 }
