@@ -49,3 +49,6 @@ coverage/
 # firebase
 firebase.json
 lib/firebase_options.dart
+
+# 疎通確認用のuid（ひな形はlib/test_config.example.dart）
+lib/test_config.dart

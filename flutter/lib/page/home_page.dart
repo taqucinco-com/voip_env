@@ -7,18 +7,16 @@ import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
+import 'package:voip_env/test_config.dart';
 import 'package:voip_env/widget/call_signaling_debug_panel.dart';
 
 // 疎通確認用の固定値。groupIdの選択UIは未実装。
 // group_test1に所属する2つのuidのうち、ログイン中でない方を相手として扱う。
-const _testGroupMemberUids = [
-  'suyMIoEvFOVy2bBYvWhw4KZSQ753',
-  'yWo72LEq7TRiHRsPbfhzDh9Bzd13',
-];
+// uid自体はlib/test_config.dart（gitignore対象）で管理する。
 const _testGroupId = 'group_test1';
 
 String? _testCalleeUidFor(String? myUid) {
-  return _testGroupMemberUids.where((uid) => uid != myUid).firstOrNull;
+  return testGroupMemberUids.where((uid) => uid != myUid).firstOrNull;
 }
 
 class HomePage extends HookConsumerWidget {
@@ -84,15 +82,16 @@ class HomePage extends HookConsumerWidget {
       }
     });
 
-    Future<void> handleSendTestOffer(String roomId) => asyncAction.run(() async {
-      final result = await signalingClient.submitOffer(
-        roomId: roomId,
-        sdp: 'dummy-offer-${DateTime.now().millisecondsSinceEpoch}',
-      );
-      if (!result.isSuccess) {
-        showApiError(result);
-      }
-    });
+    Future<void> handleSendTestOffer(String roomId) =>
+        asyncAction.run(() async {
+          final result = await signalingClient.submitOffer(
+            roomId: roomId,
+            sdp: 'dummy-offer-${DateTime.now().millisecondsSinceEpoch}',
+          );
+          if (!result.isSuccess) {
+            showApiError(result);
+          }
+        });
 
     Future<void> handleSendTestAnswer(String roomId) =>
         asyncAction.run(() async {

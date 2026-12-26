@@ -38,6 +38,8 @@ firebase側でproject設定ができていれば上記のコマンドでgoogle s
 - firebase.json
 - lib/firebase_options.dart
 
+疎通確認用のuidは`lib/test_config.dart`（.gitignore対象）で管理する。`lib/test_config.example.dart`をコピーして実際のuidを設定する。
+
 ### Android
 
 debug.keystoreのSHA-1は以下のコマンドで表示する。
