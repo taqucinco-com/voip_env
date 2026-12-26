@@ -140,6 +140,9 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 | POST     | `/api/calls/start`          | 発信。body: `{ "calleeUid": string, "groupId": string, "mode"?: "voip" \| "manual" }`（省略時は`manual`）          |
 | POST     | `/api/calls/[roomId]/accept`| 応答（`calling` → `active`）                                     |
 | POST     | `/api/calls/[roomId]/end`   | 終了（拒否/発信取消/通話終了を1本に統合。理由はサーバー側で導出）。body: `{ "onlyWhileCalling"?: boolean }`（`true`の場合、呼び出し中でなければ何もしない） |
+| POST     | `/api/calls/[roomId]/offer` | Offerの送信（callerのみ）。body: `{ "sdp": string }`             |
+| POST     | `/api/calls/[roomId]/answer`| Answerの送信（calleeのみ）。body: `{ "sdp": string }`            |
+| POST     | `/api/calls/[roomId]/ice-candidates` | ICE Candidateの送信（1件ずつ）。body: `{ "candidate": string, "sdpMid"?: string, "sdpMLineIndex"?: number }` |
 | PUT      | `/api/devices/[deviceId]`   | 着信を受ける端末の登録。body: `{ "token": string, "platform": "android" }` |
 | DELETE   | `/api/devices/[deviceId]`   | 端末の登録の削除                                                 |
 
@@ -147,18 +150,18 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 
 `/api/maintenance/delete-ended-calls`はCloud Scheduler専用で、Firebase IDトークンでは呼び出せない。
 
-Offer/Answer/ICE Candidateの交換はAPIを経由せず、クライアントが`calls/{roomId}`配下に直接読み書きする。
+相手が送ったOffer/Answer/ICE Candidateは、クライアントが`calls/{roomId}`を監視して受け取る。
 
 ### Realtime Databaseルールのデプロイ
 
-`database.rules.json`（リポジトリルート）を反映するには、`firebase.json`があるこの`signaling/`ディレクトリで`firebase` CLIを使う。
+このディレクトリの`database.rules.json`を反映するには、`signaling/`で`firebase` CLIを使う。`firebase.json`は.gitignore対象のため、初回に作成する。
 
 ```sh
 # 初回のみ
 firebase login
 firebase init database
 # → 既存プロジェクト voip-env を選択
-# → ルールファイルの参照先は ../database.rules.json を指定
+# → ルールファイルの参照先は database.rules.json を指定し、上書きの確認には「No」と答える
 
 # データーベースインスタンスの存在確認
 firebase database:instances:list --project=voip-env
