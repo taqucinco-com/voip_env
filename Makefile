@@ -15,7 +15,11 @@ CLOUD_RUN_SERVICE := signaling
 CLOUD_RUN_REGION := us-central1
 CLOUD_RUN_SERVICE_ACCOUNT := signaling-sa@$(GCP_PROJECT).iam.gserviceaccount.com
 
-.PHONY: secret secret-env secret-service-account client-host client-cloud signaling deploy
+CLEANUP_JOB := delete-ended-calls
+CLEANUP_INVOKER_NAME := cleanup-invoker
+CLEANUP_INVOKER := $(CLEANUP_INVOKER_NAME)@$(GCP_PROJECT).iam.gserviceaccount.com
+
+.PHONY: secret secret-env secret-service-account client-host client-cloud signaling deploy schedule-cleanup
 
 # Secret Managerから秘密情報を取得し、.envとサービスアカウントの鍵を生成する。
 # 実行にはgcloudへのログインとroles/secretmanager.secretAccessorが必要。
@@ -103,7 +107,32 @@ deploy:
 	  --project=$(GCP_PROJECT) \
 	  --region=$(CLOUD_RUN_REGION) \
 	  --service-account=$(CLOUD_RUN_SERVICE_ACCOUNT) \
-	  --set-env-vars=FIREBASE_DATABASE_URL=https://$(GCP_PROJECT)-default-rtdb.firebaseio.com \
+	  --set-env-vars=FIREBASE_DATABASE_URL=https://$(GCP_PROJECT)-default-rtdb.firebaseio.com,CLEANUP_INVOKER=$(CLEANUP_INVOKER) \
 	  --clear-secrets \
 	  --max-instances=3 \
 	  --no-invoker-iam-check
+
+# 終了した通話の記録を1時間ごとに削除するジョブを、Cloud Schedulerに登録する。登録済みの場合は更新する。
+# ジョブは専用のサービスアカウントのOIDCトークンを付けてサーバーを呼び出し、サーバーがそれを検証する。
+# audienceはsignaling/lib/scheduler-auth.tsの値と一致させる。
+# APIの有効化とサービスアカウントの作成は強い権限が必要なため、済んでいる場合は行わない。
+schedule-cleanup:
+	@set -eu; \
+	url=$$(gcloud run services describe $(CLOUD_RUN_SERVICE) --project=$(GCP_PROJECT) --region=$(CLOUD_RUN_REGION) --format='value(status.url)'); \
+	if [ -z "$$(gcloud services list --enabled --project=$(GCP_PROJECT) --filter=config.name=cloudscheduler.googleapis.com --format='value(config.name)')" ]; then \
+	  gcloud services enable cloudscheduler.googleapis.com --project=$(GCP_PROJECT); \
+	fi; \
+	if ! gcloud iam service-accounts describe $(CLEANUP_INVOKER) --project=$(GCP_PROJECT) > /dev/null 2>&1; then \
+	  gcloud iam service-accounts create $(CLEANUP_INVOKER_NAME) --project=$(GCP_PROJECT) --display-name="Calls cleanup invoker"; \
+	fi; \
+	action=create; \
+	if gcloud scheduler jobs describe $(CLEANUP_JOB) --project=$(GCP_PROJECT) --location=$(CLOUD_RUN_REGION) > /dev/null 2>&1; then action=update; fi; \
+	gcloud scheduler jobs $$action http $(CLEANUP_JOB) \
+	  --project=$(GCP_PROJECT) \
+	  --location=$(CLOUD_RUN_REGION) \
+	  --schedule="0 * * * *" \
+	  --time-zone=Asia/Tokyo \
+	  --uri="$$url/api/maintenance/delete-ended-calls" \
+	  --http-method=POST \
+	  --oidc-service-account-email=$(CLEANUP_INVOKER) \
+	  --oidc-token-audience=signaling-cleanup

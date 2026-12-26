@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
+import 'package:voip_env/feature/call/call_presence_provider.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
@@ -103,6 +104,37 @@ class HomePage extends HookConsumerWidget {
         showApiError(result);
       }
     });
+
+    // 自分が参加している通話では、自分の切断を相手に伝えられるようにしておく。
+    final myUid = user?.uid;
+    final currentRoomId = ref.watch(currentCallProvider)?.roomId;
+    if (myUid != null && currentRoomId != null) {
+      ref.watch(ownPresenceProvider((roomId: currentRoomId, uid: myUid)));
+    }
+
+    // 相手のアプリが強制終了した場合などは、相手から終了できないため、代わりに終了する。
+    final peer = switch (callUiState) {
+      CallOutgoingRinging(:final roomId, :final calleeUid) => (
+        roomId: roomId,
+        uid: calleeUid,
+      ),
+      CallIncomingRinging(:final roomId, :final callerUid) => (
+        roomId: roomId,
+        uid: callerUid,
+      ),
+      CallInProgress(:final roomId, :final peerUid) => (
+        roomId: roomId,
+        uid: peerUid,
+      ),
+      CallIdle() || CallConnecting() => null,
+    };
+    if (peer != null) {
+      ref.listen(peerLostProvider(peer), (_, isPeerLost) {
+        if (isPeerLost) {
+          handleEndCall(peer.roomId);
+        }
+      });
+    }
 
     final (statusText, actions) = switch (callUiState) {
       CallIdle() => (

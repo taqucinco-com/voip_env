@@ -212,6 +212,40 @@ Session Traversal Utilities for NAT
 2. STUN サーバーはパケットの送信元を見て、「あなたのグローバルIPとポートは 203.0.113.10:50000 ですよ」と返答する。
 3. クライアントはこのアドレス（反射アドレス / Server Reflexive Address）を通信相手に伝え、可能であれば端末同士で直接 P2P 通信を開始する。
 
+STUNサーバーを使うのは、自分の候補を見つけるときだけ。候補の交換はシグナリングサーバーを経由し、音声は端末同士が直接やり取りする。
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {
+  "actorBkg": "#1e3a5f", "actorBorder": "#7dd3fc", "actorTextColor": "#f8fafc", "actorLineColor": "#94a3b8",
+  "signalColor": "#7dd3fc", "signalTextColor": "#f8fafc",
+  "noteBkgColor": "#334155", "noteBorderColor": "#fcd34d", "noteTextColor": "#fef3c7"
+}}}%%
+sequenceDiagram
+    participant T as STUNサーバー (Google)
+    participant A as 端末A
+    participant S as シグナリングサーバー
+    participant B as 端末B
+
+    %% 明るい線と文字がライトモードでも読めるように、濃い背景を敷く
+    rect rgb(15, 23, 42)
+        Note over T,B: 1. 自分の候補を見つける (STUNを使うのはここだけ)
+        A->>T: どこから来たように見えるか
+        T->>A: 203.0.113.10:11509
+        B->>T: どこから来たように見えるか
+        T->>B: 198.51.100.20:42456
+
+        Note over A,B: 2. 候補を交換する
+        A->>S: ICE CANDIDATE (端末Aの候補)
+        S->>B: ICE CANDIDATE (端末Aの候補)
+        B->>S: ICE CANDIDATE (端末Bの候補)
+        S->>A: ICE CANDIDATE (端末Bの候補)
+
+        Note over A,B: 3. 端末同士が直接つながる
+        A->>B: 接続チェック、音声
+        B->>A: 接続チェック、音声
+    end
+```
+
 ##### TURN
 
 Traversal Using Relays around NAT
@@ -294,7 +328,7 @@ firebase projects:list
     "room_xyz123": {
       "groupId": "group_101", "caller": "uid_A", "callee": "uid_B",
       "status": "calling",           // "calling" | "active" | "ended"
-      "endedReason": null,           // "rejected" | "cancelled" | "hangup"（ended時のみ）
+      "endedReason": null,           // "rejected" | "cancelled" | "hangup" | "disconnected"（ended時のみ）
       "endedBy": null,               // 終了操作をしたuid（ended時のみ）
       "createdAt": 0, "answeredAt": null, "endedAt": null,
       "offer": { "sdp": "...", "createdAt": 0 },   // callerのみ書き込み可
@@ -312,6 +346,7 @@ firebase projects:list
 - `users/{uid}/status`: `online` / `busy`。`busy`の相手には新規発信できない
 - `users/{uid}/incomingCall`: 着信通知。calleeが監視し、着信ダイアログの表示に使う
 - `calls/{roomId}`: 通話セッション本体。`status`/`endedReason`/`endedBy`など管理フィールドは`start`/`accept`/`end` APIのみが書き込む（クライアントの直接書き込みは不可）。`offer`/`answer`/`iceCandidates`はcaller/callee本人がクライアントから直接書き込む（詳細は次項）
+- `calls/{roomId}/disconnectedAt/{uid}`: 参加者の接続が切れた時刻。アプリが`onDisconnect()`で予約しておき、強制終了や圏外で接続が切れるとRealtime Databaseのサーバーが書き込む。再接続すると消える。相手のアプリは、これが20秒続くと`end` APIを呼んで通話を終わらせる（理由は`docs/adrs/202612262040-end-call-when-peer-disconnects.md`を参照）
 
 #### API（signaling server）
 

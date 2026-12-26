@@ -19,6 +19,7 @@
       }
     },
     "calls": {
+      ".indexOn": ["endedAt"],
       "$roomId": {
         ".read": "auth != null && (data.child('caller').val() === auth.uid || data.child('callee').val() === auth.uid)",
         "groupId": { ".write": false },
@@ -32,7 +33,13 @@
         "endedAt": { ".write": false },
         "offer": { ".write": false },
         "answer": { ".write": false },
-        "iceCandidates": { ".write": false }
+        "iceCandidates": { ".write": false },
+        "disconnectedAt": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (root.child('calls').child($roomId).child('caller').val() === $uid || root.child('calls').child($roomId).child('callee').val() === $uid)",
+            ".validate": "newData.val() === now"
+          }
+        }
       }
     }
   }

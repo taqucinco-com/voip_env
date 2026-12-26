@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/api-error";
 import { buildIceServers, type IceServer } from "@/lib/turn-credentials";
 
 type CallStatus = "calling" | "active" | "ended";
-type EndReason = "rejected" | "cancelled" | "hangup";
+type EndReason = "rejected" | "cancelled" | "hangup" | "disconnected";
 
 type CallRecord = {
   groupId: string;
@@ -16,6 +16,8 @@ type CallRecord = {
   createdAt: number | object;
   answeredAt: number | object | null;
   endedAt: number | object | null;
+  // 参加者の接続が切れた時刻。クライアントがonDisconnect()で予約し、再接続すると消す。
+  disconnectedAt?: Record<string, number>;
 };
 
 export async function startCall(
@@ -126,6 +128,13 @@ export async function acceptCall(
   return { iceServers: buildIceServers(uid) };
 }
 
+function endReasonByOperation(call: CallRecord, uid: string): EndReason {
+  if (call.status !== "calling") {
+    return "hangup";
+  }
+  return uid === call.callee ? "rejected" : "cancelled";
+}
+
 export async function endCall(
   uid: string,
   roomId: string,
@@ -139,8 +148,8 @@ export async function endCall(
     return { status: "ended", reason: call.endedReason ?? "hangup" };
   }
 
-  const reason: EndReason =
-    call.status === "calling" ? (uid === call.callee ? "rejected" : "cancelled") : "hangup";
+  const peerUid = uid === call.caller ? call.callee : call.caller;
+  const reason = call.disconnectedAt?.[peerUid] ? "disconnected" : endReasonByOperation(call, uid);
 
   const statusRef = adminDb().ref(`calls/${roomId}/status`);
   const result = await statusRef.transaction((current) =>
