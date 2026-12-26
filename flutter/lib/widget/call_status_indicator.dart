@@ -11,12 +11,17 @@ class CallStatusIndicator extends HookWidget {
     super.key,
     required this.status,
     required this.reconnectsAutomatically,
+    this.isOnHold = false,
+    this.isPeerOnHold = false,
   });
 
   final PeerConnectionStatus status;
 
   // 途切れた後に、アプリが自動でつなぎ直すかどうか。
   final bool reconnectsAutomatically;
+
+  final bool isOnHold;
+  final bool isPeerOnHold;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +32,10 @@ class CallStatusIndicator extends HookWidget {
         _reconnecting,
       PeerConnectionStatus.notStarted ||
       PeerConnectionStatus.connecting => (Colors.grey, Icons.sync, '接続の準備中'),
+      PeerConnectionStatus.connected when isOnHold => _onHold('保留中'),
+      PeerConnectionStatus.connected when isPeerOnHold => _onHold(
+        '相手が保留にしています',
+      ),
       PeerConnectionStatus.connected => (
         Colors.green,
         Icons.call,
@@ -65,6 +74,9 @@ class CallStatusIndicator extends HookWidget {
     );
   }
 }
+
+(MaterialColor, IconData, String) _onHold(String text) =>
+    (Colors.blueGrey, Icons.pause, text);
 
 const _reconnecting = (Colors.orange, Icons.wifi_off, '再接続しています…');
 

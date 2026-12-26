@@ -351,7 +351,8 @@ firebase projects:list
       "iceCandidates": {
         "caller": { "-pushKey": { "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0, "createdAt": 0 } },
         "callee": { "-pushKey": { "...": "..." } }
-      }
+      },
+      "heldBy": { "uid_A": true }   // 通話を保留にしている参加者。保留にしていなければ存在しない
     }
   }
 }
@@ -370,6 +371,7 @@ firebase projects:list
 
 - `POST /api/calls/start`: 発信（グループ所属確認・busy判定・roomId発行・TURN資格情報発行）
 - `POST /api/calls/[roomId]/accept`: 応答（`calling`→`active`）
+- `POST /api/calls/[roomId]/hold`: 保留と再開を相手に伝える
 - `POST /api/calls/[roomId]/end`: 終了（拒否/発信取消/通話終了のいずれもこの1本に集約。理由はサーバー側で導出）
 - `PUT /api/devices/[deviceId]`、`DELETE /api/devices/[deviceId]`: 着信を受ける端末の登録（ログイン時、トークンの更新時）と削除（ログアウト時）
 

@@ -8,12 +8,16 @@ void main() {
     WidgetTester tester,
     PeerConnectionStatus status, {
     bool reconnectsAutomatically = true,
+    bool isOnHold = false,
+    bool isPeerOnHold = false,
   }) => tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         body: CallStatusIndicator(
           status: status,
           reconnectsAutomatically: reconnectsAutomatically,
+          isOnHold: isOnHold,
+          isPeerOnHold: isPeerOnHold,
         ),
       ),
     ),
@@ -48,6 +52,22 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await pump(tester, PeerConnectionStatus.connected);
     expect(find.text('通話中 00:02'), findsOneWidget);
+  });
+
+  testWidgets('保留の間は、どちらが保留にしているかを表示し、再開後に経過時間を引き継ぐ', (tester) async {
+    await pump(tester, PeerConnectionStatus.connected);
+    await pump(tester, PeerConnectionStatus.connected, isPeerOnHold: true);
+    expect(find.text('相手が保留にしています'), findsOneWidget);
+    await pump(
+      tester,
+      PeerConnectionStatus.connected,
+      isOnHold: true,
+      isPeerOnHold: true,
+    );
+    expect(find.text('保留中'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await pump(tester, PeerConnectionStatus.connected);
+    expect(find.text('通話中 00:01'), findsOneWidget);
   });
 
   testWidgets('自動でつなぎ直す通話では、経路を失っても再接続中と表示する', (tester) async {

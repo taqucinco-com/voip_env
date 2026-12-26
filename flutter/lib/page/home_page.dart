@@ -6,6 +6,7 @@ import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
 import 'package:voip_env/feature/call/call_actions_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
+import 'package:voip_env/feature/call/call_hold_provider.dart';
 import 'package:voip_env/feature/call/call_permissions.dart';
 import 'package:voip_env/feature/call/call_record.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
@@ -231,11 +232,21 @@ class HomePage extends HookConsumerWidget {
               Text('user_id: ${user?.uid ?? '-'}'),
               const SizedBox(height: 8.0),
               if (callUiState case CallInProgress(
+                :final roomId,
+                :final peerUid,
                 :final mode,
               ) when connection != null) ...[
                 CallStatusIndicator(
                   status: connection.ice.status,
                   reconnectsAutomatically: mode == CallMode.voip,
+                  isOnHold: connection.isOnHold,
+                  isPeerOnHold:
+                      ref
+                          .watch(
+                            isOnHoldProvider((roomId: roomId, uid: peerUid)),
+                          )
+                          .value ??
+                      false,
                 ),
                 const SizedBox(height: 16.0),
               ],

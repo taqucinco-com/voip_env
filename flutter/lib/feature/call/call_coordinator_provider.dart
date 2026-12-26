@@ -5,6 +5,7 @@ import 'package:voip_env/feature/auth/auth_provider.dart';
 import 'package:voip_env/feature/call/auto_negotiation_provider.dart';
 import 'package:voip_env/feature/call/call_actions_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
+import 'package:voip_env/feature/call/call_hold_provider.dart';
 import 'package:voip_env/feature/call/call_presence_provider.dart';
 import 'package:voip_env/feature/call/call_record.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
@@ -44,8 +45,8 @@ final systemCallEventsProvider = Provider<void>((ref) {
         actions.accept(roomId);
       case SystemCallDeclined(:final roomId):
         actions.decline(roomId);
-      case SystemCallEnded():
-        // 通話中の終了は、ongoingCallProviderが処理する。
+      case SystemCallEnded() || SystemCallHoldChanged():
+        // 通話中の操作は、ongoingCallProviderとcallHoldProviderが処理する。
         break;
     }
   });
@@ -144,6 +145,7 @@ final callCoordinatorProvider = Provider<void>((ref) {
         ref.watch(ongoingCallProvider((roomId: roomId, peerUid: peerUid)));
         ref.watch(autoNegotiationProvider(args));
         ref.watch(connectedCallProvider(args));
+        ref.watch(callHoldProvider(args));
       }
   }
 });

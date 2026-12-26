@@ -25,6 +25,12 @@ class SystemCallEnded extends SystemCallEvent {
   const SystemCallEnded(super.roomId);
 }
 
+// 普通の電話に出ると、OSがアプリの通話を保留にし、その電話が終わると再開する。
+class SystemCallHoldChanged extends SystemCallEvent {
+  const SystemCallHoldChanged(super.roomId, {required this.isOnHold});
+  final bool isOnHold;
+}
+
 // アプリの起動時に、端末に残っていた通話。
 typedef LeftoverCall = ({String roomId, bool isIncoming, bool isAccepted});
 
@@ -77,6 +83,8 @@ class CallkitSystemCallService implements SystemCallService {
         return SystemCallDeclined(callKitParams.id);
       case CallEventActionCallEnded(:final callKitParams):
         return SystemCallEnded(callKitParams.id);
+      case CallEventActionCallToggleHold(:final id, :final isOnHold):
+        return SystemCallHoldChanged(id, isOnHold: isOnHold);
       default:
         return null;
     }

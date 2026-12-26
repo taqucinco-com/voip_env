@@ -139,6 +139,7 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 | -------- | --------------------------- | ---------------------------------------------------------------- |
 | POST     | `/api/calls/start`          | 発信。body: `{ "calleeUid": string, "groupId": string, "mode"?: "voip" \| "manual" }`（省略時は`manual`）          |
 | POST     | `/api/calls/[roomId]/accept`| 応答（`calling` → `active`）                                     |
+| POST     | `/api/calls/[roomId]/hold`  | 保留と再開を相手に伝える。body: `{ "isOnHold": boolean }`        |
 | POST     | `/api/calls/[roomId]/end`   | 終了（拒否/発信取消/通話終了を1本に統合。理由はサーバー側で導出）。body: `{ "onlyWhileCalling"?: boolean }`（`true`の場合、呼び出し中でなければ何もしない） |
 | PUT      | `/api/devices/[deviceId]`   | 着信を受ける端末の登録。body: `{ "token": string, "platform": "android" }` |
 | DELETE   | `/api/devices/[deviceId]`   | 端末の登録の削除                                                 |
