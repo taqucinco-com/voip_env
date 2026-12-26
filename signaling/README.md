@@ -137,7 +137,7 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 
 | メソッド | パス                        | 用途                                                             |
 | -------- | --------------------------- | ---------------------------------------------------------------- |
-| POST     | `/api/calls/start`          | 発信。body: `{ "calleeUid": string, "groupId": string }`          |
+| POST     | `/api/calls/start`          | 発信。body: `{ "calleeUid": string, "groupId": string, "mode"?: "voip" \| "manual" }`（省略時は`manual`）          |
 | POST     | `/api/calls/[roomId]/accept`| 応答（`calling` → `active`）                                     |
 | POST     | `/api/calls/[roomId]/end`   | 終了（拒否/発信取消/通話終了を1本に統合。理由はサーバー側で導出） |
 

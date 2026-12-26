@@ -19,9 +19,14 @@ class CallConnecting extends CallUiState {
 
 // 自分が発信し、相手の応答を待っている状態。
 class CallOutgoingRinging extends CallUiState {
-  const CallOutgoingRinging({required this.roomId, required this.calleeUid});
+  const CallOutgoingRinging({
+    required this.roomId,
+    required this.calleeUid,
+    required this.mode,
+  });
   final String roomId;
   final String calleeUid;
+  final CallMode mode;
 }
 
 // 自分に着信があり、応答/拒否の判断を待っている状態。
@@ -37,11 +42,13 @@ class CallInProgress extends CallUiState {
     required this.roomId,
     required this.peerUid,
     required this.isCaller,
+    required this.mode,
   });
   final String roomId;
   final String peerUid;
   // Offer/Answerはcaller/calleeで送信するAPIが異なるため、UI側の出し分けに使う。
   final bool isCaller;
+  final CallMode mode;
 }
 
 // incomingCall・追跡中のroomId・calls/{roomId}のレコードから、
@@ -79,7 +86,12 @@ CallUiState deriveCallUiState({
       roomId: currentRoomId,
       peerUid: peerUid,
       isCaller: isCaller,
+      mode: callRecord.mode,
     );
   }
-  return CallOutgoingRinging(roomId: currentRoomId, calleeUid: peerUid);
+  return CallOutgoingRinging(
+    roomId: currentRoomId,
+    calleeUid: peerUid,
+    mode: callRecord.mode,
+  );
 }

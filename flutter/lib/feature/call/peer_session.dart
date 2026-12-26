@@ -42,6 +42,12 @@ abstract interface class PeerSession {
   // 相手の候補を追加する。相手のSDPを適用した後に呼び出す必要がある。
   Future<void> addRemoteCandidate(PeerIceCandidate candidate);
 
+  // 自分の声を相手に送るかどうかを切り替える。
+  void setMicrophoneMuted(bool isMuted);
+
+  // 相手の声を、耳元のスピーカーと端末のスピーカーのどちらから出すかを切り替える。
+  Future<void> setSpeakerOn(bool isOn);
+
   // マイクと接続を解放する。
   Future<void> dispose();
 }
@@ -132,6 +138,16 @@ class WebRtcPeerSession implements PeerSession {
       ),
     );
   }
+
+  @override
+  void setMicrophoneMuted(bool isMuted) {
+    for (final track in _localStream.getAudioTracks()) {
+      track.enabled = !isMuted;
+    }
+  }
+
+  @override
+  Future<void> setSpeakerOn(bool isOn) => Helper.setSpeakerphoneOn(isOn);
 
   @override
   Future<void> dispose() async {

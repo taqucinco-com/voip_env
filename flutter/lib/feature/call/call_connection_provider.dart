@@ -89,6 +89,17 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
     await _sendUnsentCandidates();
   }
 
+  // 接続の準備中に切り替えた場合は、マイクを開いた時点で反映する。
+  void toggleMicrophoneMuted() {
+    state = state.copyWith(isMicrophoneMuted: !state.isMicrophoneMuted);
+    _session?.setMicrophoneMuted(state.isMicrophoneMuted);
+  }
+
+  Future<void> toggleSpeaker() async {
+    state = state.copyWith(isSpeakerOn: !state.isSpeakerOn);
+    await _session?.setSpeakerOn(state.isSpeakerOn);
+  }
+
   void _onPeerSdp(
     AsyncValue<SdpMessage?> next,
     Future<void> Function(String sdp) handle,
@@ -262,6 +273,10 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
         _setIce(state.ice.copyWith(status: status));
       }
     });
+    session.setMicrophoneMuted(state.isMicrophoneMuted);
+    if (state.isSpeakerOn) {
+      unawaited(session.setSpeakerOn(true));
+    }
     return _session = session;
   }
 
