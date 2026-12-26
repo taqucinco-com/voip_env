@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -35,7 +37,9 @@ Future<void> handleBackgroundMessage(RemoteMessage message) async {
     FlutterCallkitIncoming.onBackgroundMessage(handleBackgroundCallEvent),
   ]);
   await _initializeFirebase();
-  await _stopIfNoLongerRinging(service, callMessage);
+  // 通知は1件ずつ処理され、ここで待つと、後から届いた取り消しが待たされる。しばらく使っていない
+  // アプリでは、Realtime Databaseへの再接続に10秒以上かかることがある。
+  unawaited(_stopIfNoLongerRinging(service, callMessage));
 }
 
 // アプリを開いている間に届いた知らせ。
