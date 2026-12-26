@@ -52,7 +52,22 @@ make secret
 make signaling
 ```
 
-### WebRTC（シグナリングサーバー）
+### WebRTC
+
+```
+WebRTC
+├─ シグナリング … SDPやICE Candidateを相手に届ける
+├─ SDP          … どの形式で通信するかを決める
+└─ ICE          … どの経路で通信するかを決める
+    ├─ STUN     … ルーターの外側から見た自分のアドレスを調べる
+    └─ TURN     … 直接つながらない場合に通信を中継する
+```
+
+ブラウザやアプリ同士で、音声や映像を直接やり取りするための技術一式。それぞれ独立した規格や仕組みを組み合わせて成り立っている。
+
+#### シグナリング
+
+SDPやICE Candidateを相手に届ける仕組み。方法はWebRTCの規格で決められておらず、このプロジェクトではNext.jsとRealTime Databaseで実装する。
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {
@@ -72,12 +87,12 @@ sequenceDiagram
         B->>S: 2. ACCEPT
         S->>A: 2. ACCEPT
 
-        Note over A: Offer作成
-        A->>S: 3. OFFER
-        S->>B: 3. OFFER
-        Note over B: Answer作成
-        B->>S: 4. ANSWER
-        S->>A: 4. ANSWER
+        Note over A: Offer (SDP) 作成
+        A->>S: 3. OFFER (SDP)
+        S->>B: 3. OFFER (SDP)
+        Note over B: Answer (SDP) 作成
+        B->>S: 4. ANSWER (SDP)
+        S->>A: 4. ANSWER (SDP)
 
         Note over A,B: 双方でICE収集
         A->>S: 5. ICE CANDIDATE
@@ -92,7 +107,7 @@ sequenceDiagram
     end
 ```
 
-### SPD
+#### SDP
 
 Session Description Protocol
 
@@ -119,9 +134,28 @@ a=rtpmap:0 PCMU/8000
 a=sendrecv
 ```
 
-### STUN/TURNサーバー
+#### ICE
 
-#### STUN
+Interactive Connectivity Establishment
+
+端末同士が直接通信できる経路を見つけるための仕組み。端末は通常ルーターの内側にいて、どのアドレスなら相手から届くかは試さないと分からない。そのため、接続先の候補（ICE Candidate）をお互いに出し合い、順に試して使う経路を決める。
+
+SDPのOffer / Answerが「どの形式で通信するか」を決めるのに対し、ICEは「どの経路で通信するか」を決める。
+
+候補は主に3種類ある。
+
+| 種類 | 内容 | 調べ方 |
+| --- | --- | --- |
+| host | 端末自身のLAN内アドレス。同じネットワーク内なら直接届く | 端末自身が把握している |
+| srflx（Server Reflexive） | ルーターの外側から見たグローバルアドレス | STUNサーバー（後述）に問い合わせる |
+| relay | 中継サーバー上のアドレス。直接つながらない場合に使う | TURNサーバー（後述）に割り当ててもらう |
+
+1. ICE収集: 双方が自分の候補を集める。
+2. ICE Candidateの交換: 見つけた候補を、シグナリングサーバー経由で相手に送る。候補は見つかるたびに送るため、1回の通話で複数回送られる。
+3. 接続チェック: 自分と相手の候補の組み合わせを実際に試し、つながったものの中から優先度の高い経路を選ぶ。
+4. 選んだ経路で音声や映像の通信を始める。
+
+##### STUN
 
 Session Traversal Utilities for NAT
 端末に自分自身のグローバルIPアドレスとポート番号を教える
@@ -130,7 +164,7 @@ Session Traversal Utilities for NAT
 2. STUN サーバーはパケットの送信元を見て、「あなたのグローバルIPとポートは 203.0.113.10:50000 ですよ」と返答する。
 3. クライアントはこのアドレス（反射アドレス / Server Reflexive Address）を通信相手に伝え、可能であれば端末同士で直接 P2P 通信を開始する。
 
-#### TURN
+##### TURN
 
 Traversal Using Relays around NAT
 P2P通信ができない場合に、すべての通信データを中継する
