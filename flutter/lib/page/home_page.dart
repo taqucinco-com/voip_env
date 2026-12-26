@@ -4,14 +4,12 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
-import 'package:voip_env/feature/call/auto_negotiation_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
-import 'package:voip_env/feature/call/call_presence_provider.dart';
+import 'package:voip_env/feature/call/call_permissions.dart';
 import 'package:voip_env/feature/call/call_record.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
-import 'package:voip_env/feature/call/ringing_timeout_provider.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
 import 'package:voip_env/test_config.dart';
@@ -41,7 +39,6 @@ class HomePage extends HookConsumerWidget {
     final signalingClient = ref.watch(signalingClientProvider);
     final callUiState = ref.watch(callUiStateProvider);
     final asyncAction = useAsyncAction(context);
-    // 通話中だけ監視することで、通話の終了に合わせてマイクと接続が解放される。
     final connectionProvider = switch (callUiState) {
       CallInProgress(:final roomId, :final isCaller) => callConnectionProvider((
         roomId: roomId,
@@ -70,12 +67,25 @@ class HomePage extends HookConsumerWidget {
       );
     }
 
+    Future<bool> ensureCallPermissions() async {
+      final canUseMicrophone = await requestCallPermissions();
+      if (!canUseMicrophone && context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('通話するには、マイクの使用を許可してください')));
+      }
+      return canUseMicrophone;
+    }
+
     Future<void> handleStartCall(CallMode mode) => asyncAction.run(() async {
       final calleeUid = _testCalleeUidFor(user?.uid);
       if (calleeUid == null) {
         return;
       }
 
+      if (!await ensureCallPermissions()) {
+        return;
+      }
       final result = await signalingClient.startCall(
         calleeUid: calleeUid,
         groupId: _testGroupId,
@@ -94,6 +104,9 @@ class HomePage extends HookConsumerWidget {
     });
 
     Future<void> handleAccept(String roomId) => asyncAction.run(() async {
+      if (!await ensureCallPermissions()) {
+        return;
+      }
       final result = await signalingClient.acceptCall(roomId: roomId);
       if (result.isSuccess) {
         ref
@@ -110,56 +123,6 @@ class HomePage extends HookConsumerWidget {
         showApiError(result);
       }
     });
-
-    // 自分が参加している通話では、自分の切断を相手に伝えられるようにしておく。
-    final myUid = user?.uid;
-    final currentRoomId = ref.watch(currentCallProvider)?.roomId;
-    if (myUid != null && currentRoomId != null) {
-      ref.watch(ownPresenceProvider((roomId: currentRoomId, uid: myUid)));
-    }
-
-    // 相手のアプリが強制終了した場合などは、相手から終了できないため、代わりに終了する。
-    final peer = switch (callUiState) {
-      CallOutgoingRinging(:final roomId, :final calleeUid) => (
-        roomId: roomId,
-        uid: calleeUid,
-      ),
-      CallIncomingRinging(:final roomId, :final callerUid) => (
-        roomId: roomId,
-        uid: callerUid,
-      ),
-      CallInProgress(:final roomId, :final peerUid) => (
-        roomId: roomId,
-        uid: peerUid,
-      ),
-      CallIdle() || CallConnecting() => null,
-    };
-    if (peer != null) {
-      ref.listen(peerLostProvider(peer), (_, isPeerLost) {
-        if (isPeerLost) {
-          handleEndCall(peer.roomId);
-        }
-      });
-    }
-
-    if (callUiState case CallInProgress(
-      :final roomId,
-      :final isCaller,
-      mode: CallMode.voip,
-    )) {
-      ref.watch(autoNegotiationProvider((roomId: roomId, isCaller: isCaller)));
-    }
-
-    if (callUiState case CallOutgoingRinging(
-      :final roomId,
-      mode: CallMode.voip,
-    )) {
-      ref.listen(ringingTimeoutProvider(roomId), (_, hasTimedOut) {
-        if (hasTimedOut) {
-          handleEndCall(roomId);
-        }
-      });
-    }
 
     final (statusText, actions) = switch (callUiState) {
       CallIdle() => (
