@@ -5,14 +5,14 @@ import 'package:flutter/foundation.dart'
 import 'package:http/http.dart' as http;
 import 'package:voip_env/feature/auth/auth_facade.dart';
 
-// 開発者ごとに異なるLAN内IPアドレスをソースに含めないため、ビルド時に
-// `--dart-define-from-file=.env.local`で渡す（.env.localは`make client-host`で生成する）。
+// 接続先は環境ごとに異なるため、ソースに含めずビルド時に`--dart-define-from-file=.env.local`で渡す。
+// .env.localは`make client-host`（手元のサーバー）か`make client-cloud`（Cloud Run）で生成する。
 // https://dart.dev/libraries/core/environment-declarations
-const _signalingHost = String.fromEnvironment('SIGNALING_HOST');
+const _signalingUrl = String.fromEnvironment('SIGNALING_URL');
 
 String _signalingBaseUrl() {
-  if (_signalingHost.isNotEmpty) {
-    return 'http://$_signalingHost:3000';
+  if (_signalingUrl.isNotEmpty) {
+    return _signalingUrl;
   }
   // AndroidエミュレータからはホストのDockerコンテナへ`localhost`で到達できないため、
   // エミュレータ専用のループバックアドレス`10.0.2.2`を使う。

@@ -100,6 +100,20 @@ make deploy
 
 coturnはクラウド上にないため、`TURN_HOST`には仮の値を渡している。
 
+### アクセスログの確認
+
+Cloud Runへのリクエストは、クライアントのIPアドレスも含めてCloud Loggingに自動で記録される。閲覧には`roles/logging.viewer`か、同じ権限を含むロール（`roles/firebase.admin`など）が必要。
+
+```sh
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="signaling" AND logName:"run.googleapis.com%2Frequests"' \
+  --project=voip-env --limit=20 --freshness=1h \
+  --format='table(timestamp.date(tz=LOCAL), httpRequest.remoteIp, httpRequest.requestMethod, httpRequest.status, httpRequest.requestUrl)'
+```
+
+ブラウザでは、[Cloud Runのコンソール](https://console.cloud.google.com/run?project=voip-env)で`signaling`の「ログ」タブを開く。
+
+記録されるIPアドレスは端末自身のものではなく、ルーターの外側のグローバルIPアドレス。複数の端末が同じIPアドレスになることも、同じ端末のIPアドレスが変わることもあるため、IPアドレスだけでは端末やユーザーを特定できない。
+
 ### APIエンドポイント
 
 いずれも`Authorization: Bearer <Firebase IDトークン>`ヘッダーが必要。
