@@ -9,7 +9,7 @@ ACCESS_SECRET := gcloud secrets versions access latest --project=$(GCP_PROJECT)
 NETWORK_INTERFACE ?= en0
 FLUTTER_ENV_FILE := flutter/.env.local
 
-.PHONY: secret secret-env secret-service-account client-host
+.PHONY: secret secret-env secret-service-account client-host signaling
 
 # Secret Managerから秘密情報を取得し、.envとサービスアカウントの鍵を生成する。
 # 実行にはgcloudへのログインとroles/secretmanager.secretAccessorが必要。
@@ -60,3 +60,10 @@ client-host:
 	echo "SIGNALING_HOST=$$host" >> "$$tmp"; \
 	mv "$$tmp" $(FLUTTER_ENV_FILE); \
 	echo "接続先を $${host} に設定しました（$(FLUTTER_ENV_FILE)）。アプリの再ビルドが必要です"
+
+# シグナリングサーバー（Next.js）をDockerを使わずに起動する。
+# Next.jsはsignaling/配下の.envしか読まないため、リポジトリルートの.envを環境変数として渡す。
+# シェルのsourceではなくNodeで読み込むのは、値に含まれる記号がシェルに解釈されるのを避けるため。
+signaling:
+	@if [ ! -f $(ENV_FILE) ]; then echo "エラー: $(ENV_FILE) がありません。先に make secret を実行してください" >&2; exit 1; fi
+	@node -e 'process.loadEnvFile("$(ENV_FILE)"); require("child_process").spawn("npm", ["--prefix", "signaling", "run", "dev"], { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1))'

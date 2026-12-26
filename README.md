@@ -42,34 +42,55 @@ make client-host SIGNALING_HOST=192.168.0.10
 fvm flutter run --dart-define-from-file=.env.local
 ```
 
+シグナリングサーバーは、リポジトリルートで以下を実行すると起動する。リポジトリルートの`.env`を環境変数として渡すため、`signaling/`で直接`npm run dev`を実行する代わりにこれを使う。
+
+```sh
+# 初回のみ: 依存パッケージのインストールと、.env・サービスアカウントの鍵の生成
+npm --prefix signaling install
+make secret
+
+make signaling
+```
+
 ### WebRTC（シグナリングサーバー）
 
-[発信者 (Peer A)]             [シグナリングサーバー]             [着信者 (Peer B)]
-       │                                │                                │
-       ├────── 1. INVITE ──────────────>│                                │
-       │                                ├────── 1. INVITE ──────────────>│
-       │                                │<───── 2. ACCEPT ──────────────┤
-       │<───── 2. ACCEPT ───────────────┤                                │
-       │                                │                                │
-  (Offer作成)                           │                                │
-       ├────── 3. OFFER ───────────────>│                                │
-       │                                ├────── 3. OFFER ───────────────>│
-       │                                │                          (Answer作成)
-       │                                │<───── 4. ANSWER ──────────────┤
-       │<───── 4. ANSWER ───────────────┤                                │
-       │                                │                                │
- (ICE収集)                             │                            (ICE収集)
-       ├────── 5. ICE CANDIDATE ───────>│                                │
-       │                                ├────── 5. ICE CANDIDATE ───────>│
-       │                                │<───── 5. ICE CANDIDATE ───────┤
-       │<───── 5. ICE CANDIDATE ────────┤                                │
-       │                                │                                │
-       ===================================================================
-                       P2Pメディア通信確立 (音声/映像)
-       ===================================================================
-       │                                │                                │
-       ├────── 6. BYE ─────────────────>│                                │
-       │                                ├────── 6. BYE ─────────────────>│
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {
+  "actorBkg": "#1e3a5f", "actorBorder": "#7dd3fc", "actorTextColor": "#f8fafc", "actorLineColor": "#94a3b8",
+  "signalColor": "#7dd3fc", "signalTextColor": "#f8fafc",
+  "noteBkgColor": "#334155", "noteBorderColor": "#fcd34d", "noteTextColor": "#fef3c7"
+}}}%%
+sequenceDiagram
+    participant A as 発信者 (Peer A)
+    participant S as シグナリングサーバー
+    participant B as 着信者 (Peer B)
+
+    %% 明るい線と文字がライトモードでも読めるように、濃い背景を敷く
+    rect rgb(15, 23, 42)
+        A->>S: 1. INVITE
+        S->>B: 1. INVITE
+        B->>S: 2. ACCEPT
+        S->>A: 2. ACCEPT
+
+        Note over A: Offer作成
+        A->>S: 3. OFFER
+        S->>B: 3. OFFER
+        Note over B: Answer作成
+        B->>S: 4. ANSWER
+        S->>A: 4. ANSWER
+
+        Note over A,B: 双方でICE収集
+        A->>S: 5. ICE CANDIDATE
+        S->>B: 5. ICE CANDIDATE
+        B->>S: 5. ICE CANDIDATE
+        S->>A: 5. ICE CANDIDATE
+
+        Note over A,B: P2Pメディア通信確立 (音声/映像)
+
+        A->>S: 6. BYE
+        S->>B: 6. BYE
+    end
+```
 
 ### SPD
 
