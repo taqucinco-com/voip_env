@@ -51,8 +51,8 @@ ipconfig getifaddr en0
 `.env`（リポジトリルート）に設定し、`docker-compose.yml`経由でこのコンテナに渡す。
 
 - `FIREBASE_DATABASE_URL`: 例 `https://voip-env-default-rtdb.firebaseio.com`
-- `TURN_SECRET`: coturnと共有する時限認証シークレット（`coturn/README.md`参照）
-- `TURN_HOST`: coturnのホスト:ポート。例 `192.168.x.x:3478`（上記の`ipconfig getifaddr en0`で自分のLAN内IPを確認する）
+- `TURN_HOST`（任意）: 手元のcoturnを使う場合のホスト:ポート。例 `192.168.x.x:3478`（上記の`ipconfig getifaddr en0`で自分のLAN内IPを確認する）。設定しない場合は、Googleの公開STUNサーバーだけを使う
+- `TURN_SECRET`: coturnと共有する時限認証シークレット（`coturn/README.md`参照）。`TURN_HOST`を設定する場合に必要
 
 ### サービスアカウント（Firebase Admin SDK）
 
@@ -95,10 +95,10 @@ make deploy
 
 | サービスアカウント | ロール | 対象 | 用途 |
 | --- | --- | --- | --- |
-| `signaling-sa` | `roles/secretmanager.secretAccessor` | シークレット`TURN_SECRET` | 起動時の値の取得 |
+| `signaling-sa` | `roles/firebasedatabase.admin`、`roles/firebaseauth.admin` | プロジェクト | Firebaseへの接続 |
 | Compute Engineのデフォルト | `roles/run.builder` | プロジェクト | Cloud Buildでのビルド |
 
-coturnはクラウド上にないため、`TURN_HOST`には仮の値を渡している。
+coturnは手元での検証用のため、Cloud Runには`TURN_HOST`と`TURN_SECRET`を渡さない。
 
 ### アクセスログの確認
 

@@ -1,0 +1,428 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:voip_env/feature/call/call_connection_provider.dart';
+import 'package:voip_env/feature/call/call_connection_state.dart';
+import 'package:voip_env/feature/call/call_negotiation.dart';
+import 'package:voip_env/feature/call/call_negotiation_provider.dart';
+import 'package:voip_env/feature/call/call_session_provider.dart';
+import 'package:voip_env/feature/call/peer_session.dart';
+import 'package:voip_env/feature/call/sdp_negotiation_state.dart';
+import 'package:voip_env/feature/call/signaling_client.dart';
+import 'package:voip_env/feature/call/signaling_client_provider.dart';
+
+const _roomId = 'room';
+const _caller = (roomId: _roomId, isCaller: true);
+const _callee = (roomId: _roomId, isCaller: false);
+const _iceServers = [
+  {'urls': 'stun:example.invalid'},
+];
+
+class _FakePeerSession implements PeerSession {
+  _FakePeerSession(this._log);
+  final List<String> _log;
+
+  final localCandidatesController = StreamController<PeerIceCandidate>();
+  final statusesController = StreamController<PeerConnectionStatus>();
+
+  @override
+  Stream<PeerIceCandidate> get localCandidates =>
+      localCandidatesController.stream;
+
+  @override
+  Stream<PeerConnectionStatus> get statuses => statusesController.stream;
+
+  void find(String candidate) => localCandidatesController.add((
+    candidate: candidate,
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+  ));
+
+  @override
+  Future<String> createOffer() async {
+    _log.add('createOffer');
+    return 'offer-sdp';
+  }
+
+  @override
+  Future<String> createAnswer({required String offerSdp}) async {
+    _log.add('createAnswer($offerSdp)');
+    return 'answer-sdp';
+  }
+
+  @override
+  Future<void> applyAnswer({required String answerSdp}) async {
+    _log.add('applyAnswer($answerSdp)');
+  }
+
+  @override
+  Future<void> addRemoteCandidate(PeerIceCandidate candidate) async {
+    _log.add('addRemoteCandidate(${candidate.candidate})');
+    if (candidate.candidate == 'broken') {
+      throw Exception('invalid candidate');
+    }
+  }
+
+  @override
+  Future<void> dispose() async => _log.add('dispose');
+}
+
+class _FakeSignalingClient implements SignalingClient {
+  _FakeSignalingClient(this._log);
+  final List<String> _log;
+  int statusCode = 200;
+
+  Future<SignalingApiResult> _record(String entry) async {
+    _log.add(entry);
+    return SignalingApiResult(statusCode: statusCode, body: const {});
+  }
+
+  @override
+  Future<SignalingApiResult> submitOffer({
+    required String roomId,
+    required String sdp,
+  }) => _record('submitOffer($sdp)');
+
+  @override
+  Future<SignalingApiResult> submitAnswer({
+    required String roomId,
+    required String sdp,
+  }) => _record('submitAnswer($sdp)');
+
+  @override
+  Future<SignalingApiResult> submitIceCandidate({
+    required String roomId,
+    required String candidate,
+    String? sdpMid,
+    int? sdpMLineIndex,
+  }) => _record('submitIceCandidate($candidate)');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+SdpMessage _message(String sdp) => SdpMessage(sdp: sdp, createdAt: 0);
+
+List<IceCandidateEntry> _entries(List<String> candidates) => [
+  for (final candidate in candidates)
+    IceCandidateEntry(
+      candidate: candidate,
+      sdpMid: '0',
+      sdpMLineIndex: 0,
+      createdAt: 0,
+    ),
+];
+
+void main() {
+  late List<String> log;
+  late _FakeSignalingClient signalingClient;
+  late _FakePeerSession session;
+  late IceServers? openedWith;
+  late StreamController<SdpMessage?> offers;
+  late StreamController<SdpMessage?> answers;
+  late StreamController<List<IceCandidateEntry>> callerCandidates;
+  late StreamController<List<IceCandidateEntry>> calleeCandidates;
+  late PeerSessionFactory openSession;
+
+  setUp(() {
+    log = [];
+    signalingClient = _FakeSignalingClient(log);
+    session = _FakePeerSession(log);
+    openedWith = null;
+    offers = StreamController();
+    answers = StreamController();
+    callerCandidates = StreamController();
+    calleeCandidates = StreamController();
+    openSession = (iceServers) async {
+      openedWith = iceServers;
+      return session;
+    };
+  });
+
+  // 通話中の画面が接続を監視している状態を作る。
+  (ProviderContainer, ProviderSubscription<CallConnectionState>) connect(
+    CallConnectionArgs args,
+  ) {
+    final container = ProviderContainer.test(
+      overrides: [
+        peerSessionFactoryProvider.overrideWithValue(
+          (iceServers) => openSession(iceServers),
+        ),
+        signalingClientProvider.overrideWithValue(signalingClient),
+        callOfferProvider(_roomId).overrideWith((ref) => offers.stream),
+        callAnswerProvider(_roomId).overrideWith((ref) => answers.stream),
+        iceCandidatesProvider((
+          roomId: _roomId,
+          side: 'caller',
+        )).overrideWith((ref) => callerCandidates.stream),
+        iceCandidatesProvider((
+          roomId: _roomId,
+          side: 'callee',
+        )).overrideWith((ref) => calleeCandidates.stream),
+      ],
+    );
+    container.listen(currentCallProvider, (_, _) {});
+    container
+        .read(currentCallProvider.notifier)
+        .track(roomId: _roomId, iceServers: _iceServers);
+    return (
+      container,
+      container.listen(callConnectionProvider(args), (_, _) {}),
+    );
+  }
+
+  Future<void> sendSdp(ProviderContainer container, CallConnectionArgs args) =>
+      container.read(callConnectionProvider(args).notifier).sendSdp();
+
+  Future<void> sendIceCandidates(
+    ProviderContainer container,
+    CallConnectionArgs args,
+  ) =>
+      container.read(callConnectionProvider(args).notifier).sendIceCandidates();
+
+  group('SDP', () {
+    test('発信側はsendSdp()でOfferを送り、Answerを適用するとstableになる', () async {
+      final (container, connection) = connect(_caller);
+      answers.add(null);
+      await pumpEventQueue();
+      expect(connection.read().sdp, isA<SdpReadyToSend>());
+      expect(log, isEmpty);
+
+      await sendSdp(container, _caller);
+      expect(connection.read().sdp, isA<SdpWaitingForPeer>());
+      expect(log, ['createOffer', 'submitOffer(offer-sdp)']);
+      expect(openedWith, _iceServers);
+
+      answers.add(_message('peer-answer'));
+      await pumpEventQueue();
+      expect(connection.read().sdp, isA<SdpStable>());
+      expect(log.last, 'applyAnswer(peer-answer)');
+    });
+
+    test('着信側はOfferを受け取った後にsendSdp()でAnswerを送る', () async {
+      final (container, connection) = connect(_callee);
+      offers.add(null);
+      await pumpEventQueue();
+      expect(connection.read().sdp, isA<SdpWaitingForPeer>());
+
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+      expect(connection.read().sdp, isA<SdpReadyToSend>());
+      expect(log, isEmpty);
+
+      await sendSdp(container, _callee);
+      expect(connection.read().sdp, isA<SdpStable>());
+      expect(log, ['createAnswer(peer-offer)', 'submitAnswer(answer-sdp)']);
+    });
+
+    test('着信側はOfferを受け取る前にsendSdp()を呼んでも何も送らない', () async {
+      final (container, connection) = connect(_callee);
+      await sendSdp(container, _callee);
+
+      expect(connection.read().sdp, isA<SdpWaitingForPeer>());
+      expect(log, isEmpty);
+    });
+
+    test('sendSdp()を続けて呼んでも1回だけ送る', () async {
+      final (container, _) = connect(_caller);
+      await Future.wait([
+        sendSdp(container, _caller),
+        sendSdp(container, _caller),
+      ]);
+
+      expect(log, ['createOffer', 'submitOffer(offer-sdp)']);
+    });
+
+    test('Answerの送信後にOfferが再度通知されても状態は変わらない', () async {
+      final (container, connection) = connect(_callee);
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+      await sendSdp(container, _callee);
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+
+      expect(connection.read().sdp, isA<SdpStable>());
+    });
+
+    test('マイクを使えない場合は失敗になり、Offerを送らない', () async {
+      openSession = (_) async => throw Exception('permission denied');
+      final (container, connection) = connect(_caller);
+      await sendSdp(container, _caller);
+
+      expect(connection.read().sdp, isA<SdpFailed>());
+      expect(log, isEmpty);
+    });
+
+    test('APIがエラーを返した場合は失敗になり、マイクと接続を解放する', () async {
+      signalingClient.statusCode = 403;
+      final (container, connection) = connect(_caller);
+      await sendSdp(container, _caller);
+
+      expect(connection.read().sdp, isA<SdpFailed>());
+      expect(log.last, 'dispose');
+    });
+  });
+
+  group('ICE candidateの送信', () {
+    test('ボタンを押すまで送らず、押すと見つかった順にまとめて送る', () async {
+      final (container, connection) = connect(_caller);
+      await sendSdp(container, _caller);
+      session
+        ..find('a')
+        ..find('b');
+      await pumpEventQueue();
+      expect(connection.read().ice.foundCount, 2);
+      expect(connection.read().ice.canSend, isTrue);
+      expect(log.where((entry) => entry.startsWith('submitIce')), isEmpty);
+
+      await sendIceCandidates(container, _caller);
+      expect(log.sublist(2), [
+        'submitIceCandidate(a)',
+        'submitIceCandidate(b)',
+      ]);
+      expect(connection.read().ice.sentCount, 2);
+      expect(connection.read().ice.canSend, isFalse);
+    });
+
+    test('ボタンを押した後に見つかった候補は自動で送る', () async {
+      final (container, connection) = connect(_caller);
+      await sendSdp(container, _caller);
+      session.find('a');
+      await pumpEventQueue();
+      await sendIceCandidates(container, _caller);
+      session
+        ..find('b')
+        ..find('c');
+      await pumpEventQueue();
+
+      expect(log.sublist(2), [
+        'submitIceCandidate(a)',
+        'submitIceCandidate(b)',
+        'submitIceCandidate(c)',
+      ]);
+      expect(connection.read().ice.sentCount, 3);
+    });
+
+    test('送信に失敗した場合は、残りの候補を送り直せる', () async {
+      final (container, connection) = connect(_caller);
+      await sendSdp(container, _caller);
+      session.find('a');
+      await pumpEventQueue();
+      signalingClient.statusCode = 500;
+      await sendIceCandidates(container, _caller);
+      expect(connection.read().ice.sendError, isNotNull);
+      expect(connection.read().ice.sentCount, 0);
+      expect(connection.read().ice.canSend, isTrue);
+
+      signalingClient.statusCode = 200;
+      await sendIceCandidates(container, _caller);
+      expect(connection.read().ice.sendError, isNull);
+      expect(connection.read().ice.sentCount, 1);
+    });
+  });
+
+  group('ICE candidateの受信', () {
+    test('発信側は、Answerより先に届いた候補をAnswerの適用後に追加する', () async {
+      final (container, _) = connect(_caller);
+      await sendSdp(container, _caller);
+      calleeCandidates.add(_entries(['x']));
+      await pumpEventQueue();
+      expect(log.where((entry) => entry.startsWith('addRemote')), isEmpty);
+
+      answers.add(_message('peer-answer'));
+      await pumpEventQueue();
+      expect(log.sublist(2), [
+        'applyAnswer(peer-answer)',
+        'addRemoteCandidate(x)',
+      ]);
+    });
+
+    test('着信側は、Answerを送る前に届いた候補をOfferの適用後に追加する', () async {
+      final (container, _) = connect(_callee);
+      offers.add(_message('peer-offer'));
+      callerCandidates.add(_entries(['x']));
+      await pumpEventQueue();
+      expect(log, isEmpty);
+
+      await sendSdp(container, _callee);
+      expect(log.take(2), [
+        'createAnswer(peer-offer)',
+        'addRemoteCandidate(x)',
+      ]);
+    });
+
+    test('候補の一覧が増えても、追加済みの候補は追加し直さない', () async {
+      final (container, _) = connect(_callee);
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+      await sendSdp(container, _callee);
+      callerCandidates.add(_entries(['x']));
+      await pumpEventQueue();
+      callerCandidates.add(_entries(['x', 'y']));
+      await pumpEventQueue();
+
+      expect(log.where((entry) => entry.startsWith('addRemote')), [
+        'addRemoteCandidate(x)',
+        'addRemoteCandidate(y)',
+      ]);
+    });
+
+    test('使えない候補があっても、残りの候補を追加する', () async {
+      final (container, connection) = connect(_callee);
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+      await sendSdp(container, _callee);
+      callerCandidates.add(_entries(['broken', 'y']));
+      await pumpEventQueue();
+
+      expect(log.last, 'addRemoteCandidate(y)');
+      expect(connection.read().sdp, isA<SdpStable>());
+    });
+
+    test('自分の側の候補は追加しない', () async {
+      final (container, _) = connect(_callee);
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+      await sendSdp(container, _callee);
+      calleeCandidates.add(_entries(['mine']));
+      await pumpEventQueue();
+
+      expect(log.where((entry) => entry.startsWith('addRemote')), isEmpty);
+    });
+  });
+
+  test('接続の状態を反映する', () async {
+    final (container, connection) = connect(_caller);
+    await sendSdp(container, _caller);
+    session.statusesController.add(PeerConnectionStatus.connected);
+    await pumpEventQueue();
+
+    expect(connection.read().ice.status, PeerConnectionStatus.connected);
+  });
+
+  test('通話が終わるとマイクと接続を解放し、以降の通知を無視する', () async {
+    final (container, connection) = connect(_caller);
+    await sendSdp(container, _caller);
+    connection.close();
+    await pumpEventQueue();
+    session.find('late');
+    await pumpEventQueue();
+
+    expect(log.last, 'dispose');
+  });
+
+  test('マイクの準備中に通話が終わった場合も解放し、Offerを送らない', () async {
+    final microphone = Completer<PeerSession>();
+    openSession = (_) => microphone.future;
+    final (container, connection) = connect(_caller);
+    final sending = sendSdp(container, _caller);
+    await pumpEventQueue();
+    connection.close();
+    await pumpEventQueue();
+    microphone.complete(session);
+    await sending;
+
+    expect(log, ['dispose']);
+  });
+}

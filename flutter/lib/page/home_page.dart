@@ -3,13 +3,15 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
+import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
-import 'package:voip_env/feature/call/sdp_negotiation_provider.dart';
+import 'package:voip_env/feature/call/peer_session.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
 import 'package:voip_env/test_config.dart';
 import 'package:voip_env/widget/call_signaling_debug_panel.dart';
+import 'package:voip_env/widget/call_status_indicator.dart';
 
 // 疎通確認用の固定値。groupIdの選択UIは未実装。
 // group_test1に所属する2つのuidのうち、ログイン中でない方を相手として扱う。
@@ -19,6 +21,9 @@ const _testGroupId = 'group_test1';
 String? _testCalleeUidFor(String? myUid) {
   return testGroupMemberUids.where((uid) => uid != myUid).firstOrNull;
 }
+
+IceServers _iceServersFrom(SignalingApiResult result) =>
+    IceServers.from(result.body['iceServers'] as List);
 
 class HomePage extends HookConsumerWidget {
   const HomePage({super.key});
@@ -31,12 +36,16 @@ class HomePage extends HookConsumerWidget {
     final callUiState = ref.watch(callUiStateProvider);
     final asyncAction = useAsyncAction(context);
     // 通話中だけ監視することで、通話の終了に合わせてマイクと接続が解放される。
-    final sdpNegotiation = switch (callUiState) {
-      CallInProgress(:final roomId, :final isCaller) => ref.watch(
-        sdpNegotiationProvider((roomId: roomId, isCaller: isCaller)),
-      ),
+    final connectionProvider = switch (callUiState) {
+      CallInProgress(:final roomId, :final isCaller) => callConnectionProvider((
+        roomId: roomId,
+        isCaller: isCaller,
+      )),
       _ => null,
     };
+    final connection = connectionProvider == null
+        ? null
+        : ref.watch(connectionProvider);
 
     useEffect(() {
       Future.microtask(() async {
@@ -67,8 +76,11 @@ class HomePage extends HookConsumerWidget {
       );
       if (result.isSuccess) {
         ref
-            .read(currentRoomIdProvider.notifier)
-            .track(result.body['roomId'] as String);
+            .read(currentCallProvider.notifier)
+            .track(
+              roomId: result.body['roomId'] as String,
+              iceServers: _iceServersFrom(result),
+            );
       } else {
         showApiError(result);
       }
@@ -77,7 +89,9 @@ class HomePage extends HookConsumerWidget {
     Future<void> handleAccept(String roomId) => asyncAction.run(() async {
       final result = await signalingClient.acceptCall(roomId: roomId);
       if (result.isSuccess) {
-        ref.read(currentRoomIdProvider.notifier).track(roomId);
+        ref
+            .read(currentCallProvider.notifier)
+            .track(roomId: roomId, iceServers: _iceServersFrom(result));
       } else {
         showApiError(result);
       }
@@ -89,26 +103,6 @@ class HomePage extends HookConsumerWidget {
         showApiError(result);
       }
     });
-
-    Future<void> handleSendSdp(String roomId, {required bool isCaller}) => ref
-        .read(
-          sdpNegotiationProvider((roomId: roomId, isCaller: isCaller)).notifier,
-        )
-        .send();
-
-    Future<void> handleSendTestIceCandidate(String roomId) => asyncAction.run(
-      () async {
-        final result = await signalingClient.submitIceCandidate(
-          roomId: roomId,
-          candidate: 'dummy-candidate-${DateTime.now().millisecondsSinceEpoch}',
-          sdpMid: '0',
-          sdpMLineIndex: 0,
-        );
-        if (!result.isSuccess) {
-          showApiError(result);
-        }
-      },
-    );
 
     final (statusText, actions) = switch (callUiState) {
       CallIdle() => (
@@ -151,7 +145,7 @@ class HomePage extends HookConsumerWidget {
         ],
       ),
       CallInProgress(:final roomId, :final peerUid) => (
-        '通話中: $peerUid',
+        '相手: $peerUid',
         [
           OutlinedButton(
             onPressed: asyncAction.isRunning
@@ -182,21 +176,25 @@ class HomePage extends HookConsumerWidget {
             children: [
               Text('user_id: ${user?.uid ?? '-'}'),
               const SizedBox(height: 8.0),
+              if (connection != null) ...[
+                CallStatusIndicator(status: connection.ice.status),
+                const SizedBox(height: 16.0),
+              ],
               Text(statusText, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 24.0),
               Row(mainAxisSize: MainAxisSize.min, children: actions),
               if (callUiState case CallInProgress(
                 :final roomId,
                 :final isCaller,
-              ))
+              ) when connectionProvider != null && connection != null)
                 CallSignalingDebugPanel(
                   roomId: roomId,
                   isCaller: isCaller,
-                  sdpNegotiation: sdpNegotiation!,
-                  isRunning: asyncAction.isRunning,
-                  onSendSdp: () => handleSendSdp(roomId, isCaller: isCaller),
-                  onSendTestIceCandidate: () =>
-                      handleSendTestIceCandidate(roomId),
+                  connection: connection,
+                  onSendSdp: () =>
+                      ref.read(connectionProvider.notifier).sendSdp(),
+                  onSendIceCandidates: () =>
+                      ref.read(connectionProvider.notifier).sendIceCandidates(),
                 ),
             ],
           ),

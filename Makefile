@@ -14,9 +14,6 @@ FLUTTER_ENV_FILE := flutter/.env.local
 CLOUD_RUN_SERVICE := signaling
 CLOUD_RUN_REGION := us-central1
 CLOUD_RUN_SERVICE_ACCOUNT := signaling-sa@$(GCP_PROJECT).iam.gserviceaccount.com
-# クラウド上にcoturnがないため、名前解決できない予約済みドメインを仮の値にする。
-# 未設定にしないのは、TURN_HOSTがないと発信APIがエラーになるため。
-CLOUD_TURN_HOST ?= turn.invalid:3478
 
 .PHONY: secret secret-env secret-service-account client-host client-cloud signaling deploy
 
@@ -94,6 +91,7 @@ signaling:
 # ビルドはCloud Buildで行うため、手元にDockerや.env、鍵ファイルは要らない。
 # --no-invoker-iam-checkでCloud Run側の認証を外すのは、モバイルアプリから直接呼び出すため。
 # 呼び出し元の確認は、各APIがFirebaseのIDトークンを検証して行う。
+# coturnは手元での検証用のため、クラウドにはTURN_HOSTとTURN_SECRETを渡さない。
 deploy:
 	@set -eu; \
 	if ! gcloud auth print-access-token > /dev/null 2>&1; then \
@@ -105,7 +103,7 @@ deploy:
 	  --project=$(GCP_PROJECT) \
 	  --region=$(CLOUD_RUN_REGION) \
 	  --service-account=$(CLOUD_RUN_SERVICE_ACCOUNT) \
-	  --set-env-vars=FIREBASE_DATABASE_URL=https://$(GCP_PROJECT)-default-rtdb.firebaseio.com,TURN_HOST=$(CLOUD_TURN_HOST) \
-	  --set-secrets=TURN_SECRET=TURN_SECRET:latest \
+	  --set-env-vars=FIREBASE_DATABASE_URL=https://$(GCP_PROJECT)-default-rtdb.firebaseio.com \
+	  --clear-secrets \
 	  --max-instances=3 \
 	  --no-invoker-iam-check

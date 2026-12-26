@@ -1,5 +1,7 @@
 # Coturn (STUN/TURNサーバー)
 
+手元での検証用。使うときは、リポジトリルートの`.env`の`TURN_HOST`に`<このMacのLAN内IPアドレス>:3478`を設定する。Cloud Runにデプロイしたシグナリングサーバーからは使わない（理由は`docs/adrs/202612261930-use-public-stun-and-local-only-turn.md`を参照）。
+
 ## 1. 起動方法
 
 リポジトリルートの `.env` に `TURN_SECRET` が設定されていることを確認してから起動する。
