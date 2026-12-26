@@ -36,6 +36,15 @@ const _voipInProgress = CallInProgress(
   isCaller: true,
   mode: CallMode.voip,
 );
+
+// 通話の記録は、ICE candidateが増えるたびに更新され、同じ内容の状態が作り直される。
+// constにすると同じインスタンスになり、更新として扱われない。
+CallInProgress _updatedVoipInProgress() => CallInProgress(
+  roomId: _roomId,
+  peerUid: _peerUid,
+  isCaller: true,
+  mode: CallMode.values.byName('voip'),
+);
 const _manualInProgress = CallInProgress(
   roomId: _roomId,
   peerUid: _peerUid,
@@ -192,7 +201,7 @@ void main() {
       connection.connect();
       async.flushMicrotasks();
       connection.disconnect();
-      async.flushMicrotasks();
+      show(_updatedVoipInProgress());
       connection.connect();
       async.flushMicrotasks();
       expect(log, ['start(room, peer)', 'markConnected(room)']);
