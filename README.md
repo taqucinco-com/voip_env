@@ -212,6 +212,40 @@ Session Traversal Utilities for NAT
 2. STUN サーバーはパケットの送信元を見て、「あなたのグローバルIPとポートは 203.0.113.10:50000 ですよ」と返答する。
 3. クライアントはこのアドレス（反射アドレス / Server Reflexive Address）を通信相手に伝え、可能であれば端末同士で直接 P2P 通信を開始する。
 
+STUNサーバーを使うのは、自分の候補を見つけるときだけ。候補の交換はシグナリングサーバーを経由し、音声は端末同士が直接やり取りする。
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {
+  "actorBkg": "#1e3a5f", "actorBorder": "#7dd3fc", "actorTextColor": "#f8fafc", "actorLineColor": "#94a3b8",
+  "signalColor": "#7dd3fc", "signalTextColor": "#f8fafc",
+  "noteBkgColor": "#334155", "noteBorderColor": "#fcd34d", "noteTextColor": "#fef3c7"
+}}}%%
+sequenceDiagram
+    participant T as STUNサーバー (Google)
+    participant A as 端末A
+    participant S as シグナリングサーバー
+    participant B as 端末B
+
+    %% 明るい線と文字がライトモードでも読めるように、濃い背景を敷く
+    rect rgb(15, 23, 42)
+        Note over T,B: 1. 自分の候補を見つける (STUNを使うのはここだけ)
+        A->>T: どこから来たように見えるか
+        T->>A: 203.0.113.10:11509
+        B->>T: どこから来たように見えるか
+        T->>B: 198.51.100.20:42456
+
+        Note over A,B: 2. 候補を交換する
+        A->>S: ICE CANDIDATE (端末Aの候補)
+        S->>B: ICE CANDIDATE (端末Aの候補)
+        B->>S: ICE CANDIDATE (端末Bの候補)
+        S->>A: ICE CANDIDATE (端末Bの候補)
+
+        Note over A,B: 3. 端末同士が直接つながる
+        A->>B: 接続チェック、音声
+        B->>A: 接続チェック、音声
+    end
+```
+
 ##### TURN
 
 Traversal Using Relays around NAT
