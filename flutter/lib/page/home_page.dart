@@ -5,6 +5,7 @@ import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
+import 'package:voip_env/feature/call/sdp_negotiation_provider.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
 import 'package:voip_env/test_config.dart';
@@ -29,6 +30,13 @@ class HomePage extends HookConsumerWidget {
     final signalingClient = ref.watch(signalingClientProvider);
     final callUiState = ref.watch(callUiStateProvider);
     final asyncAction = useAsyncAction(context);
+    // 通話中だけ監視することで、通話の終了に合わせてマイクと接続が解放される。
+    final sdpNegotiation = switch (callUiState) {
+      CallInProgress(:final roomId, :final isCaller) => ref.watch(
+        sdpNegotiationProvider((roomId: roomId, isCaller: isCaller)),
+      ),
+      _ => null,
+    };
 
     useEffect(() {
       Future.microtask(() async {
@@ -82,27 +90,11 @@ class HomePage extends HookConsumerWidget {
       }
     });
 
-    Future<void> handleSendTestOffer(String roomId) =>
-        asyncAction.run(() async {
-          final result = await signalingClient.submitOffer(
-            roomId: roomId,
-            sdp: 'dummy-offer-${DateTime.now().millisecondsSinceEpoch}',
-          );
-          if (!result.isSuccess) {
-            showApiError(result);
-          }
-        });
-
-    Future<void> handleSendTestAnswer(String roomId) =>
-        asyncAction.run(() async {
-          final result = await signalingClient.submitAnswer(
-            roomId: roomId,
-            sdp: 'dummy-answer-${DateTime.now().millisecondsSinceEpoch}',
-          );
-          if (!result.isSuccess) {
-            showApiError(result);
-          }
-        });
+    Future<void> handleSendSdp(String roomId, {required bool isCaller}) => ref
+        .read(
+          sdpNegotiationProvider((roomId: roomId, isCaller: isCaller)).notifier,
+        )
+        .send();
 
     Future<void> handleSendTestIceCandidate(String roomId) => asyncAction.run(
       () async {
@@ -200,9 +192,9 @@ class HomePage extends HookConsumerWidget {
                 CallSignalingDebugPanel(
                   roomId: roomId,
                   isCaller: isCaller,
+                  sdpNegotiation: sdpNegotiation!,
                   isRunning: asyncAction.isRunning,
-                  onSendTestOffer: () => handleSendTestOffer(roomId),
-                  onSendTestAnswer: () => handleSendTestAnswer(roomId),
+                  onSendSdp: () => handleSendSdp(roomId, isCaller: isCaller),
                   onSendTestIceCandidate: () =>
                       handleSendTestIceCandidate(roomId),
                 ),
