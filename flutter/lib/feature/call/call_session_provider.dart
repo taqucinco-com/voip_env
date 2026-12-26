@@ -3,21 +3,26 @@ import 'package:voip_env/feature/auth/auth_provider.dart';
 import 'package:voip_env/feature/call/call_record_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
 import 'package:voip_env/feature/call/incoming_call_provider.dart';
+import 'package:voip_env/feature/call/peer_session.dart';
 
-// 発信/応答した通話のroomIdを保持するだけの状態。リセットのタイミングは
+// iceServersは発信/応答のAPIが返す、この通話で使うSTUN/TURNサーバー。
+typedef CurrentCall = ({String roomId, IceServers iceServers});
+
+// 発信/応答した通話を保持するだけの状態。リセットのタイミングは
 // callUiStateProviderが管理する。
-class CurrentRoomIdNotifier extends Notifier<String?> {
+class CurrentCallNotifier extends Notifier<CurrentCall?> {
   @override
-  String? build() => null;
+  CurrentCall? build() => null;
 
-  void track(String roomId) => state = roomId;
+  void track({required String roomId, required IceServers iceServers}) =>
+      state = (roomId: roomId, iceServers: iceServers);
 
   void clear() => state = null;
 }
 
-final currentRoomIdProvider =
-    NotifierProvider.autoDispose<CurrentRoomIdNotifier, String?>(
-      CurrentRoomIdNotifier.new,
+final currentCallProvider =
+    NotifierProvider.autoDispose<CurrentCallNotifier, CurrentCall?>(
+      CurrentCallNotifier.new,
     );
 
 // incomingCall・追跡中のroomId・calls/{roomId}のレコードを合成し、
@@ -30,7 +35,7 @@ final currentRoomIdProvider =
 final callUiStateProvider = Provider.autoDispose<CallUiState>((ref) {
   final myUid = ref.watch(authStateChangesProvider).value?.uid;
   final incomingCall = ref.watch(incomingCallProvider).value;
-  final roomId = ref.watch(currentRoomIdProvider);
+  final roomId = ref.watch(currentCallProvider)?.roomId;
   final callRecord = roomId == null
       ? null
       : ref.watch(callRecordProvider(roomId)).value;
@@ -38,7 +43,7 @@ final callUiStateProvider = Provider.autoDispose<CallUiState>((ref) {
   if (roomId != null) {
     ref.listen(callRecordProvider(roomId), (previous, next) {
       if (next.value?.status == 'ended') {
-        ref.read(currentRoomIdProvider.notifier).clear();
+        ref.read(currentCallProvider.notifier).clear();
       }
     });
   }
