@@ -29,6 +29,7 @@ class _FakePeerSession implements PeerSession {
   int _restartCount = 0;
   bool? microphoneMuted;
   bool? speakerOn;
+  bool? peerAudioMuted;
 
   final localCandidatesController = StreamController<PeerIceCandidate>();
   final statusesController = StreamController<PeerConnectionStatus>();
@@ -78,6 +79,10 @@ class _FakePeerSession implements PeerSession {
 
   @override
   void setMicrophoneMuted(bool isMuted) => microphoneMuted = isMuted;
+
+  @override
+  Future<void> setPeerAudioMuted(bool isMuted) async =>
+      peerAudioMuted = isMuted;
 
   @override
   Future<void> setSpeakerOn(bool isOn) async => speakerOn = isOn;
@@ -589,6 +594,34 @@ void main() {
     notifier.toggleMicrophoneMuted();
     expect(session.microphoneMuted, isFalse);
     expect(connection.read().isMicrophoneMuted, isFalse);
+  });
+
+  test('保留の間は双方の声を止め、再開すると保留の前のミュートの状態に戻す', () async {
+    final (container, connection) = connect(_caller);
+    final notifier = container.read(callConnectionProvider(_caller).notifier);
+    await sendSdp(container, _caller);
+
+    notifier.setOnHold(true);
+    expect(session.microphoneMuted, isTrue);
+    expect(session.peerAudioMuted, isTrue);
+    expect(connection.read().isMicrophoneMuted, isFalse);
+
+    notifier.setOnHold(false);
+    expect(session.microphoneMuted, isFalse);
+    expect(session.peerAudioMuted, isFalse);
+
+    // 保留の間にミュートを切り替えても、声は出さない。
+    notifier
+      ..setOnHold(true)
+      ..toggleMicrophoneMuted()
+      ..toggleMicrophoneMuted();
+    expect(session.microphoneMuted, isTrue);
+
+    notifier
+      ..toggleMicrophoneMuted()
+      ..setOnHold(false);
+    expect(session.microphoneMuted, isTrue);
+    expect(session.peerAudioMuted, isFalse);
   });
 
   test('接続の状態を反映する', () async {

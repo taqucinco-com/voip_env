@@ -4,6 +4,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
+import 'package:voip_env/feature/call/auto_negotiation_provider.dart';
 import 'package:voip_env/feature/call/call_actions_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_connection_state.dart';
@@ -86,6 +87,7 @@ class _FakeSignalingClient implements SignalingClient {
   final List<String> _log;
 
   int acceptStatusCode = 200;
+  int holdStatusCode = 200;
 
   @override
   Future<SignalingApiResult> acceptCall({required String roomId}) async {
@@ -94,6 +96,15 @@ class _FakeSignalingClient implements SignalingClient {
       statusCode: acceptStatusCode,
       body: const {'iceServers': <Map<String, dynamic>>[]},
     );
+  }
+
+  @override
+  Future<SignalingApiResult> setOnHold({
+    required String roomId,
+    required bool isOnHold,
+  }) async {
+    _log.add(isOnHold ? 'hold($roomId)' : 'unhold($roomId)');
+    return SignalingApiResult(statusCode: holdStatusCode, body: const {});
   }
 
   @override
@@ -142,6 +153,7 @@ void main() {
   late _FakeSystemCallService service;
   late StreamController<int?> peerDisconnectedAt;
   late _FakeConnectionNotifier connection;
+  late _FakeSignalingClient signalingClient;
 
   // ウィジェットを使わず、main()と同じくコンテナから直接監視する。
   void run(
@@ -151,6 +163,7 @@ void main() {
       log = [];
       service = _FakeSystemCallService(log);
       peerDisconnectedAt = StreamController();
+      signalingClient = _FakeSignalingClient(log);
       final container = ProviderContainer(
         overrides: [
           authStateChangesProvider.overrideWith((ref) => const Stream.empty()),
@@ -158,7 +171,7 @@ void main() {
             (ref) => ref.watch(_uiStateProvider),
           ),
           systemCallServiceProvider.overrideWithValue(service),
-          signalingClientProvider.overrideWithValue(_FakeSignalingClient(log)),
+          signalingClientProvider.overrideWithValue(signalingClient),
           disconnectedAtProvider(
             _peer,
           ).overrideWith((ref) => peerDisconnectedAt.stream),
@@ -228,6 +241,72 @@ void main() {
       service.controller.add(const SystemCallEnded(_roomId));
       async.flushMicrotasks();
       expect(log, isNot(contains('endCall(room)')));
+    });
+  });
+
+  group('OSによる保留と再開', () {
+    void changeHold(FakeAsync async, {required bool isOnHold}) {
+      service.controller.add(
+        SystemCallHoldChanged(_roomId, isOnHold: isOnHold),
+      );
+      async.flushMicrotasks();
+    }
+
+    test('音声を止め、相手に伝える', () {
+      run((async, show) {
+        show(_voipInProgress);
+        log.clear();
+        changeHold(async, isOnHold: true);
+        expect(connection.state.isOnHold, isTrue);
+        expect(log, ['hold(room)']);
+
+        // 保留の間に通話の記録が更新されても、再開を伝えられる。
+        show(_updatedVoipInProgress());
+        changeHold(async, isOnHold: false);
+        expect(connection.state.isOnHold, isFalse);
+        expect(log, ['hold(room)', 'unhold(room)']);
+      });
+    });
+
+    test('他の通話の保留には反応しない', () {
+      run((async, show) {
+        show(_voipInProgress);
+        log.clear();
+        service.controller.add(
+          const SystemCallHoldChanged('other-room', isOnHold: true),
+        );
+        async.flushMicrotasks();
+        expect(connection.state.isOnHold, isFalse);
+        expect(log, isEmpty);
+      });
+    });
+
+    test('相手に伝えられなければ、間隔を空けて伝え直す', () {
+      run((async, show) {
+        show(_voipInProgress);
+        log.clear();
+        signalingClient.holdStatusCode = 500;
+        changeHold(async, isOnHold: true);
+        async.elapse(sendRetryInterval);
+        expect(log, ['hold(room)', 'hold(room)']);
+
+        signalingClient.holdStatusCode = 200;
+        async.elapse(sendRetryInterval * 2);
+        expect(log, ['hold(room)', 'hold(room)', 'hold(room)']);
+      });
+    });
+
+    test('保留が伝わったか分からないまま再開した場合は、再開だけを伝える', () {
+      run((async, show) {
+        show(_voipInProgress);
+        log.clear();
+        signalingClient.holdStatusCode = 500;
+        changeHold(async, isOnHold: true);
+        signalingClient.holdStatusCode = 200;
+        changeHold(async, isOnHold: false);
+        async.elapse(sendRetryInterval * 2);
+        expect(log, ['hold(room)', 'unhold(room)']);
+      });
     });
   });
 

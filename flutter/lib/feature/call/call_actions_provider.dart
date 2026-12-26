@@ -48,6 +48,23 @@ class CallActions {
 
   Future<void> end(String roomId) => _end(roomId, onlyWhileCalling: false);
 
+  // 相手に、通話を保留にしているかどうかを伝える。伝えられたかどうかを返す。
+  Future<bool> setOnHold(String roomId, {required bool isOnHold}) async {
+    try {
+      final result = await _client.setOnHold(
+        roomId: roomId,
+        isOnHold: isOnHold,
+      );
+      if (!result.isSuccess) {
+        debugPrint('Failed to hold: ${result.statusCode} ${result.body}');
+      }
+      return result.isSuccess;
+    } catch (error) {
+      debugPrint('Failed to hold: $error');
+      return false;
+    }
+  }
+
   Future<bool> _abandon(String roomId) async {
     await _ref.read(systemCallServiceProvider).stop(roomId);
     return false;

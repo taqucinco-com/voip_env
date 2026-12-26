@@ -118,8 +118,18 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
   // 接続の準備中に切り替えた場合は、マイクを開いた時点で反映する。
   void toggleMicrophoneMuted() {
     state = state.copyWith(isMicrophoneMuted: !state.isMicrophoneMuted);
-    _session?.setMicrophoneMuted(state.isMicrophoneMuted);
+    _applyMicrophone();
   }
+
+  // 保留の間は双方の声を止める。再開すると、保留の前のミュートの状態に戻る。
+  void setOnHold(bool isOnHold) {
+    state = state.copyWith(isOnHold: isOnHold);
+    _applyMicrophone();
+    _session?.setPeerAudioMuted(isOnHold);
+  }
+
+  void _applyMicrophone() =>
+      _session?.setMicrophoneMuted(state.isMicrophoneMuted || state.isOnHold);
 
   Future<void> toggleSpeaker() async {
     state = state.copyWith(isSpeakerOn: !state.isSpeakerOn);
@@ -305,11 +315,12 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
         _setIce(state.ice.copyWith(status: status));
       }
     });
-    session.setMicrophoneMuted(state.isMicrophoneMuted);
+    _session = session;
+    _applyMicrophone();
     if (state.isSpeakerOn) {
       unawaited(session.setSpeakerOn(true));
     }
-    return _session = session;
+    return session;
   }
 
   Future<void> _closeSession() async {

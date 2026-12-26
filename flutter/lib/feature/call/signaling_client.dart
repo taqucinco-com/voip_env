@@ -52,6 +52,11 @@ abstract interface class SignalingClient {
     bool onlyWhileCalling = false,
   });
 
+  Future<SignalingApiResult> setOnHold({
+    required String roomId,
+    required bool isOnHold,
+  });
+
   Future<SignalingApiResult> registerDevice({
     required String deviceId,
     required String token,
@@ -148,6 +153,14 @@ class SignalingClientImpl implements SignalingClient {
       path: '/api/calls/$roomId/end',
       body: {'onlyWhileCalling': onlyWhileCalling},
     );
+  }
+
+  @override
+  Future<SignalingApiResult> setOnHold({
+    required String roomId,
+    required bool isOnHold,
+  }) {
+    return _post(path: '/api/calls/$roomId/hold', body: {'isOnHold': isOnHold});
   }
 
   @override

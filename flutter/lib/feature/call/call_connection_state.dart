@@ -8,6 +8,7 @@ class CallConnectionState {
     this.ice = const IceNegotiationState(),
     this.isMicrophoneMuted = false,
     this.isSpeakerOn = false,
+    this.isOnHold = false,
   });
 
   final SdpNegotiationState sdp;
@@ -15,16 +16,21 @@ class CallConnectionState {
   final bool isMicrophoneMuted;
   final bool isSpeakerOn;
 
+  // この端末が通話を保留にしているかどうか。保留中は、双方の声を止める。
+  final bool isOnHold;
+
   CallConnectionState copyWith({
     SdpNegotiationState? sdp,
     IceNegotiationState? ice,
     bool? isMicrophoneMuted,
     bool? isSpeakerOn,
+    bool? isOnHold,
   }) => CallConnectionState(
     sdp: sdp ?? this.sdp,
     ice: ice ?? this.ice,
     isMicrophoneMuted: isMicrophoneMuted ?? this.isMicrophoneMuted,
     isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
+    isOnHold: isOnHold ?? this.isOnHold,
   );
 }
 

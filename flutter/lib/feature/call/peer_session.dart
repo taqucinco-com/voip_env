@@ -46,6 +46,9 @@ abstract interface class PeerSession {
   // 自分の声を相手に送るかどうかを切り替える。
   void setMicrophoneMuted(bool isMuted);
 
+  // 相手の声を出すかどうかを切り替える。
+  Future<void> setPeerAudioMuted(bool isMuted);
+
   // 相手の声を、耳元のスピーカーと端末のスピーカーのどちらから出すかを切り替える。
   Future<void> setSpeakerOn(bool isOn);
 
@@ -152,6 +155,13 @@ class WebRtcPeerSession implements PeerSession {
   void setMicrophoneMuted(bool isMuted) {
     for (final track in _localStream.getAudioTracks()) {
       track.enabled = !isMuted;
+    }
+  }
+
+  @override
+  Future<void> setPeerAudioMuted(bool isMuted) async {
+    for (final receiver in await _connection.getReceivers()) {
+      receiver.track?.enabled = !isMuted;
     }
   }
 

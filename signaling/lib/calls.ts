@@ -24,6 +24,8 @@ type CallRecord = {
   endedAt: number | object | null;
   // 参加者の接続が切れた時刻。クライアントがonDisconnect()で予約し、再接続すると消す。
   disconnectedAt?: Record<string, number>;
+  // 通話を保留にしている参加者。
+  heldBy?: Record<string, true>;
 };
 
 export async function startCall(
@@ -203,6 +205,19 @@ export async function endCall(
   }
 
   return { status: "ended", reason };
+}
+
+// 保留にするかどうかは端末のOSが決め、相手にはその状態だけを伝える。
+export async function setOnHold(uid: string, roomId: string, isOnHold: boolean): Promise<void> {
+  const call = await getCallOrThrow(roomId);
+  if (call.caller !== uid && call.callee !== uid) {
+    throw new ApiError(403, "NOT_CALL_PARTICIPANT", "uid is not a participant of this call");
+  }
+  if (call.status !== "active") {
+    throw new ApiError(409, "INVALID_CALL_STATE", `cannot hold a call in status "${call.status}"`);
+  }
+
+  await adminDb().ref(`calls/${roomId}/heldBy/${uid}`).set(isOnHold ? true : null);
 }
 
 export async function submitOffer(uid: string, roomId: string, sdp: string): Promise<void> {
