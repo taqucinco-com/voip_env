@@ -4,12 +4,17 @@ import { ApiError } from "@/lib/api-error";
 import { buildIceServers, type IceServer } from "@/lib/turn-credentials";
 
 type CallStatus = "calling" | "active" | "ended";
+// voip: 応答後のSDPとICE candidateの交換を、双方のアプリが自動で行う。
+// manual: 動作確認のため、画面のボタンで行う。
+export const CALL_MODES = ["voip", "manual"] as const;
+export type CallMode = (typeof CALL_MODES)[number];
 type EndReason = "rejected" | "cancelled" | "hangup" | "disconnected";
 
 type CallRecord = {
   groupId: string;
   caller: string;
   callee: string;
+  mode: CallMode;
   status: CallStatus;
   endedReason: EndReason | null;
   endedBy: string | null;
@@ -24,6 +29,7 @@ export async function startCall(
   callerUid: string,
   calleeUid: string,
   groupId: string,
+  mode: CallMode,
 ): Promise<{ roomId: string; iceServers: IceServer[] }> {
   if (callerUid === calleeUid) {
     throw new ApiError(400, "INVALID_REQUEST", "callerUid must differ from the authenticated user");
@@ -66,6 +72,7 @@ export async function startCall(
     groupId,
     caller: callerUid,
     callee: calleeUid,
+    mode,
     status: "calling",
     endedReason: null,
     endedBy: null,

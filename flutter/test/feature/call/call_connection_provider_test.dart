@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:voip_env/feature/call/auto_negotiation_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_connection_state.dart';
 import 'package:voip_env/feature/call/call_negotiation.dart';
@@ -22,6 +24,8 @@ const _iceServers = [
 class _FakePeerSession implements PeerSession {
   _FakePeerSession(this._log);
   final List<String> _log;
+  bool? microphoneMuted;
+  bool? speakerOn;
 
   final localCandidatesController = StreamController<PeerIceCandidate>();
   final statusesController = StreamController<PeerConnectionStatus>();
@@ -63,6 +67,12 @@ class _FakePeerSession implements PeerSession {
       throw Exception('invalid candidate');
     }
   }
+
+  @override
+  void setMicrophoneMuted(bool isMuted) => microphoneMuted = isMuted;
+
+  @override
+  Future<void> setSpeakerOn(bool isOn) async => speakerOn = isOn;
 
   @override
   Future<void> dispose() async => _log.add('dispose');
@@ -390,6 +400,78 @@ void main() {
 
       expect(log.where((entry) => entry.startsWith('addRemote')), isEmpty);
     });
+  });
+
+  group('自動の交換', () {
+    test('発信側は、操作なしでOfferと候補を送り、Answerを適用する', () async {
+      final (container, connection) = connect(_caller);
+      container.listen(autoNegotiationProvider(_caller), (_, _) {});
+      await pumpEventQueue();
+      expect(log, ['createOffer', 'submitOffer(offer-sdp)']);
+
+      session.find('a');
+      await pumpEventQueue();
+      expect(log.last, 'submitIceCandidate(a)');
+
+      answers.add(_message('peer-answer'));
+      calleeCandidates.add(_entries(['x']));
+      await pumpEventQueue();
+      expect(connection.read().sdp, isA<SdpStable>());
+      expect(log.last, 'addRemoteCandidate(x)');
+    });
+
+    test('着信側は、Offerが届くと操作なしでAnswerと候補を送る', () async {
+      final (container, connection) = connect(_callee);
+      container.listen(autoNegotiationProvider(_callee), (_, _) {});
+      await pumpEventQueue();
+      expect(log, isEmpty);
+
+      offers.add(_message('peer-offer'));
+      await pumpEventQueue();
+      session.find('a');
+      await pumpEventQueue();
+      expect(connection.read().sdp, isA<SdpStable>());
+      expect(log, [
+        'createAnswer(peer-offer)',
+        'submitAnswer(answer-sdp)',
+        'submitIceCandidate(a)',
+      ]);
+    });
+
+    test('候補の送信に失敗した場合は、間隔を空けて送り直す', () {
+      fakeAsync((async) {
+        final (container, connection) = connect(_caller);
+        container.listen(autoNegotiationProvider(_caller), (_, _) {});
+        async.flushMicrotasks();
+        signalingClient.statusCode = 500;
+        session.find('a');
+        async.elapse(iceSendRetryInterval - const Duration(milliseconds: 1));
+        int sendCount() =>
+            log.where((entry) => entry == 'submitIceCandidate(a)').length;
+        expect(sendCount(), 1);
+
+        signalingClient.statusCode = 200;
+        async.elapse(const Duration(milliseconds: 1));
+        expect(sendCount(), 2);
+        expect(connection.read().ice.sentCount, 1);
+        container.dispose();
+        async.flushMicrotasks();
+      });
+    });
+  });
+
+  test('ミュートとスピーカーは、マイクを開く前の指定も反映する', () async {
+    final (container, connection) = connect(_caller);
+    final notifier = container.read(callConnectionProvider(_caller).notifier);
+    notifier.toggleMicrophoneMuted();
+    await notifier.toggleSpeaker();
+    await sendSdp(container, _caller);
+    expect(session.microphoneMuted, isTrue);
+    expect(session.speakerOn, isTrue);
+
+    notifier.toggleMicrophoneMuted();
+    expect(session.microphoneMuted, isFalse);
+    expect(connection.read().isMicrophoneMuted, isFalse);
   });
 
   test('接続の状態を反映する', () async {

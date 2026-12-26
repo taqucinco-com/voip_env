@@ -1,18 +1,23 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/common/hooks/use_async_action.dart';
 import 'package:voip_env/feature/auth/auth_provider.dart';
+import 'package:voip_env/feature/call/auto_negotiation_provider.dart';
 import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_presence_provider.dart';
+import 'package:voip_env/feature/call/call_record.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/call_ui_state.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
+import 'package:voip_env/feature/call/ringing_timeout_provider.dart';
 import 'package:voip_env/feature/call/signaling_client.dart';
 import 'package:voip_env/feature/call/signaling_client_provider.dart';
 import 'package:voip_env/test_config.dart';
 import 'package:voip_env/widget/call_signaling_debug_panel.dart';
 import 'package:voip_env/widget/call_status_indicator.dart';
+import 'package:voip_env/widget/voip_call_controls.dart';
 
 // 疎通確認用の固定値。groupIdの選択UIは未実装。
 // group_test1に所属する2つのuidのうち、ログイン中でない方を相手として扱う。
@@ -65,7 +70,7 @@ class HomePage extends HookConsumerWidget {
       );
     }
 
-    Future<void> handleStartCall() => asyncAction.run(() async {
+    Future<void> handleStartCall(CallMode mode) => asyncAction.run(() async {
       final calleeUid = _testCalleeUidFor(user?.uid);
       if (calleeUid == null) {
         return;
@@ -74,6 +79,7 @@ class HomePage extends HookConsumerWidget {
       final result = await signalingClient.startCall(
         calleeUid: calleeUid,
         groupId: _testGroupId,
+        mode: mode,
       );
       if (result.isSuccess) {
         ref
@@ -136,14 +142,43 @@ class HomePage extends HookConsumerWidget {
       });
     }
 
+    if (callUiState case CallInProgress(
+      :final roomId,
+      :final isCaller,
+      mode: CallMode.voip,
+    )) {
+      ref.watch(autoNegotiationProvider((roomId: roomId, isCaller: isCaller)));
+    }
+
+    if (callUiState case CallOutgoingRinging(
+      :final roomId,
+      mode: CallMode.voip,
+    )) {
+      ref.listen(ringingTimeoutProvider(roomId), (_, hasTimedOut) {
+        if (hasTimedOut) {
+          handleEndCall(roomId);
+        }
+      });
+    }
+
     final (statusText, actions) = switch (callUiState) {
       CallIdle() => (
         'オンライン',
         [
-          ElevatedButton(
-            onPressed: asyncAction.isRunning ? null : handleStartCall,
-            child: const Text('テスト発信 (start call)'),
+          FilledButton.icon(
+            onPressed: asyncAction.isRunning
+                ? null
+                : () => handleStartCall(CallMode.voip),
+            icon: const Icon(Icons.call),
+            label: const Text('VoIPコール'),
           ),
+          if (kDebugMode)
+            ElevatedButton(
+              onPressed: asyncAction.isRunning
+                  ? null
+                  : () => handleStartCall(CallMode.manual),
+              child: const Text('テスト発信 (start call)'),
+            ),
         ],
       ),
       CallConnecting() => ('接続中…', const <Widget>[]),
@@ -167,7 +202,6 @@ class HomePage extends HookConsumerWidget {
                 : () => handleAccept(roomId),
             child: const Text('応答'),
           ),
-          const SizedBox(width: 16.0),
           OutlinedButton(
             onPressed: asyncAction.isRunning
                 ? null
@@ -176,15 +210,28 @@ class HomePage extends HookConsumerWidget {
           ),
         ],
       ),
-      CallInProgress(:final roomId, :final peerUid) => (
+      CallInProgress(:final roomId, :final peerUid, :final mode) => (
         '相手: $peerUid',
         [
-          OutlinedButton(
-            onPressed: asyncAction.isRunning
-                ? null
-                : () => handleEndCall(roomId),
-            child: const Text('終了'),
-          ),
+          if (mode == CallMode.voip &&
+              connectionProvider != null &&
+              connection != null)
+            VoipCallControls(
+              isMicrophoneMuted: connection.isMicrophoneMuted,
+              isSpeakerOn: connection.isSpeakerOn,
+              onToggleMicrophoneMuted: () =>
+                  ref.read(connectionProvider.notifier).toggleMicrophoneMuted(),
+              onToggleSpeaker: () =>
+                  ref.read(connectionProvider.notifier).toggleSpeaker(),
+              onEnd: asyncAction.isRunning ? null : () => handleEndCall(roomId),
+            )
+          else
+            OutlinedButton(
+              onPressed: asyncAction.isRunning
+                  ? null
+                  : () => handleEndCall(roomId),
+              child: const Text('終了'),
+            ),
         ],
       ),
     };
@@ -214,10 +261,16 @@ class HomePage extends HookConsumerWidget {
               ],
               Text(statusText, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 24.0),
-              Row(mainAxisSize: MainAxisSize.min, children: actions),
+              Wrap(
+                spacing: 16.0,
+                runSpacing: 12.0,
+                alignment: WrapAlignment.center,
+                children: actions,
+              ),
               if (callUiState case CallInProgress(
                 :final roomId,
                 :final isCaller,
+                mode: CallMode.manual,
               ) when connectionProvider != null && connection != null)
                 CallSignalingDebugPanel(
                   roomId: roomId,

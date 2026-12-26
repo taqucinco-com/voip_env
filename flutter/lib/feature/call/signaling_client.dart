@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:voip_env/feature/auth/auth_facade.dart';
+import 'package:voip_env/feature/call/call_record.dart';
 
 // 接続先は環境ごとに異なるため、ソースに含めずビルド時に`--dart-define-from-file=.env.local`で渡す。
 // .env.localは`make client-host`（手元のサーバー）か`make client-cloud`（Cloud Run）で生成する。
@@ -36,6 +37,7 @@ abstract interface class SignalingClient {
   Future<SignalingApiResult> startCall({
     required String calleeUid,
     required String groupId,
+    required CallMode mode,
   });
 
   Future<SignalingApiResult> acceptCall({required String roomId});
@@ -98,10 +100,11 @@ class SignalingClientImpl implements SignalingClient {
   Future<SignalingApiResult> startCall({
     required String calleeUid,
     required String groupId,
+    required CallMode mode,
   }) {
     return _post(
       path: '/api/calls/start',
-      body: {'calleeUid': calleeUid, 'groupId': groupId},
+      body: {'calleeUid': calleeUid, 'groupId': groupId, 'mode': mode.name},
     );
   }
 

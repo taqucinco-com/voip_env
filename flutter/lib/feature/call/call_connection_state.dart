@@ -6,15 +6,26 @@ class CallConnectionState {
   const CallConnectionState({
     required this.sdp,
     this.ice = const IceNegotiationState(),
+    this.isMicrophoneMuted = false,
+    this.isSpeakerOn = false,
   });
 
   final SdpNegotiationState sdp;
   final IceNegotiationState ice;
+  final bool isMicrophoneMuted;
+  final bool isSpeakerOn;
 
   CallConnectionState copyWith({
     SdpNegotiationState? sdp,
     IceNegotiationState? ice,
-  }) => CallConnectionState(sdp: sdp ?? this.sdp, ice: ice ?? this.ice);
+    bool? isMicrophoneMuted,
+    bool? isSpeakerOn,
+  }) => CallConnectionState(
+    sdp: sdp ?? this.sdp,
+    ice: ice ?? this.ice,
+    isMicrophoneMuted: isMicrophoneMuted ?? this.isMicrophoneMuted,
+    isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
+  );
 }
 
 class IceNegotiationState {

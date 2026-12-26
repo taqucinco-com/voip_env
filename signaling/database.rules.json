@@ -25,6 +25,7 @@
         "groupId": { ".write": false },
         "caller": { ".write": false },
         "callee": { ".write": false },
+        "mode": { ".write": false },
         "status": { ".write": false },
         "endedReason": { ".write": false },
         "endedBy": { ".write": false },

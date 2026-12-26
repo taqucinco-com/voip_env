@@ -327,6 +327,7 @@ firebase projects:list
   "calls": {
     "room_xyz123": {
       "groupId": "group_101", "caller": "uid_A", "callee": "uid_B",
+      "mode": "voip",                // "voip" | "manual"。voipはSDPとICE Candidateを自動で、manualは画面のボタンで交換する
       "status": "calling",           // "calling" | "active" | "ended"
       "endedReason": null,           // "rejected" | "cancelled" | "hangup" | "disconnected"（ended時のみ）
       "endedBy": null,               // 終了操作をしたuid（ended時のみ）
