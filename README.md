@@ -12,11 +12,13 @@
 
 ### Web
 
-検証が簡単なNext.jsなどで良い
+検証が簡単なNext.jsで構築する
 
 ### iOS
 
 ### Android
+
+Flutterで構築する、２台稼働させて別々のアカウントでログインすること。
 
 ## Server
 
@@ -24,7 +26,21 @@
 ipconfig getifaddr en0
 ```
 
-でイントラネット上のIPアドレスを特定する。client側のモバイルはこのホストアドレスに書き換えること。
+でイントラネット上のIPアドレスを特定する。これがシグナリングサーバーのIPアドレスとなる。
+client側のモバイルの接続先は`flutter/.env.local`（.gitignore対象）の`SIGNALING_HOST`で管理する。リポジトリルートで以下を実行すると、このIPアドレスが書き込まれる。
+
+```sh
+make client-host
+
+# IPアドレスを指定する場合
+make client-host SIGNALING_HOST=192.168.0.10
+```
+
+値はビルド時にアプリへ埋め込まれるため、変更したら`flutter/`で以下を実行してビルドし直す。VS Codeの起動設定では自動で読み込まれる。
+
+```sh
+fvm flutter run --dart-define-from-file=.env.local
+```
 
 ### WebRTC（シグナリングサーバー）
 
