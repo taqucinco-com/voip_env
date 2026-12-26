@@ -127,11 +127,16 @@ final callCoordinatorProvider = Provider<void>((ref) {
           autoNegotiationProvider((roomId: roomId, isCaller: isCaller)),
         );
       }
+      // つなぎ直したときにも伝えると、通知の経過時間が0に戻るため、最初の1回だけにする。
+      var hasConnected = false;
       ref.listen(connectionProvider.select((state) => state.ice.status), (
         _,
         status,
       ) {
-        if (mode == CallMode.voip && status == PeerConnectionStatus.connected) {
+        if (mode == CallMode.voip &&
+            status == PeerConnectionStatus.connected &&
+            !hasConnected) {
+          hasConnected = true;
           ref.read(systemCallServiceProvider).markConnected(roomId).ignore();
         }
       });

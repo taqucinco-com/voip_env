@@ -31,7 +31,8 @@ abstract interface class PeerSession {
   Stream<PeerConnectionStatus> get statuses;
 
   // 発信側: Offerを作成して自分の設定として適用し、相手に送るSDPを返す。
-  Future<String> createOffer();
+  // restartsIceがtrueの場合は、候補を集め直し、通信経路を探し直すOfferにする。
+  Future<String> createOffer({bool restartsIce = false});
 
   // 着信側: 受け取ったOfferを適用し、それに対するAnswerのSDPを返す。
   Future<String> createAnswer({required String offerSdp});
@@ -86,7 +87,12 @@ class WebRtcPeerSession implements PeerSession {
     });
     RTCPeerConnection? connection;
     try {
-      connection = await createPeerConnection({'iceServers': iceServers});
+      connection = await createPeerConnection({
+        'iceServers': iceServers,
+        // Wi-Fiの切り替わりなどで端末のネットワークが変わったときに、新しい候補を見つける。
+        // 既定では、候補を集めるのは最初の1回だけになる。
+        'continualGatheringPolicy': 'gather_continually',
+      });
       final session = WebRtcPeerSession._(connection, localStream);
       for (final track in localStream.getAudioTracks()) {
         await connection.addTrack(track, localStream);
@@ -105,7 +111,10 @@ class WebRtcPeerSession implements PeerSession {
   Stream<PeerConnectionStatus> get statuses => _statuses.stream;
 
   @override
-  Future<String> createOffer() async {
+  Future<String> createOffer({bool restartsIce = false}) async {
+    if (restartsIce) {
+      await _connection.restartIce();
+    }
     final offer = await _connection.createOffer();
     await _connection.setLocalDescription(offer);
     return offer.sdp!;

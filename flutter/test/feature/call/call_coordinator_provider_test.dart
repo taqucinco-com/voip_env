@@ -110,9 +110,12 @@ class _FakeConnectionNotifier extends CallConnectionNotifier {
     return const CallConnectionState(sdp: SdpWaitingForPeer());
   }
 
-  void connect() => state = state.copyWith(
-    ice: const IceNegotiationState(status: PeerConnectionStatus.connected),
-  );
+  void connect() => _setStatus(PeerConnectionStatus.connected);
+
+  void disconnect() => _setStatus(PeerConnectionStatus.disconnected);
+
+  void _setStatus(PeerConnectionStatus status) =>
+      state = state.copyWith(ice: IceNegotiationState(status: status));
 }
 
 class _UiStateNotifier extends Notifier<CallUiState> {
@@ -180,6 +183,19 @@ void main() {
         log.sublist(2),
         unorderedEquals(['stop(room)', 'releaseConnection']),
       );
+    });
+  });
+
+  test('通話中につなぎ直しても、接続をOSに伝えるのは最初の1回だけにする', () {
+    run((async, show) {
+      show(_voipInProgress);
+      connection.connect();
+      async.flushMicrotasks();
+      connection.disconnect();
+      async.flushMicrotasks();
+      connection.connect();
+      async.flushMicrotasks();
+      expect(log, ['start(room, peer)', 'markConnected(room)']);
     });
   });
 

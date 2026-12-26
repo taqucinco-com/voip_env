@@ -26,6 +26,8 @@ typedef CallConnectionArgs = ({String roomId, bool isCaller});
 // 発信側: sendSdp()でOfferを送信 → Answerを受信して適用
 // 着信側: Offerを受信 → sendSdp()でOfferを適用し、Answerを送信
 // ICE candidateは、双方が順不同で送受信する。
+//
+// 途中で通信経路が途切れた場合は、発信側のrestartIce()で、同じ手順をもう一度行う。
 class CallConnectionNotifier extends Notifier<CallConnectionState> {
   CallConnectionNotifier(this._args);
 
@@ -35,8 +37,14 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
   StreamSubscription<PeerConnectionStatus>? _statusSubscription;
 
   String? _peerOfferSdp;
-  bool _hasHandledPeerSdp = false;
+  String? _handledPeerSdp;
   bool _hasAppliedPeerSdp = false;
+
+  // 最初のSDPの交換が終わったかどうか。以降の失敗では通話を続ける。
+  bool _hasBeenStable = false;
+
+  // 作成したが、相手に届いたか確かでないOffer。
+  String? _unsentOfferSdp;
 
   final _localCandidates = <PeerIceCandidate>[];
   bool _isSendLoopRunning = false;
@@ -84,7 +92,18 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
       return;
     }
     _setSdp(const SdpPreparing());
-    await _run(_args.isCaller ? _sendOffer : _sendAnswer);
+    await _run(
+      _args.isCaller ? _sendOffer : _sendAnswer,
+      retryFrom: (error) => SdpReadyToSend(lastError: error),
+    );
+  }
+
+  // 途切れた通信経路を探し直せるように、Offerを送信できる状態へ戻す。双方が同時に始めると
+  // Offerが衝突するため、発信側だけが行う。前のOfferへのAnswerを待っている間は何もしない。
+  void restartIce() {
+    if (_args.isCaller && state.sdp is SdpStable) {
+      _setSdp(const SdpReadyToSend());
+    }
   }
 
   // 見つかった候補を相手に送る。以降に見つかった候補も続けて送る。
@@ -107,30 +126,32 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
     await _session?.setSpeakerOn(state.isSpeakerOn);
   }
 
+  // 同じSDPが繰り返し通知されても、処理するのは1回だけにする。
   void _onPeerSdp(
     AsyncValue<SdpMessage?> next,
     Future<void> Function(String sdp) handle,
   ) {
-    if (_hasHandledPeerSdp) {
-      return;
-    }
     switch (next) {
-      case AsyncData(value: final message?):
-        _hasHandledPeerSdp = true;
-        _run(() => handle(message.sdp));
-      case AsyncError(:final error):
-        _run(() => throw error);
+      case AsyncData(value: final message?) when message.sdp != _handledPeerSdp:
+        _handledPeerSdp = message.sdp;
+        _run(() => handle(message.sdp), retryFrom: (_) => const SdpStable());
+      case AsyncError(:final error) when _handledPeerSdp == null:
+        _run(() => throw error, retryFrom: SdpFailed.new);
       default:
         break;
     }
   }
 
   Future<void> _sendOffer() async {
-    final session = await _openSession();
+    final session = _session ?? await _openSession();
     if (session == null) {
       return;
     }
-    final sdp = await session.createOffer();
+    // 応答を受け取れなかっただけで、相手には届いている場合がある。作り直すと、届いたOfferへの
+    // Answerと合わなくなるため、同じOfferを送り直す。
+    final sdp = _unsentOfferSdp ??= await session.createOffer(
+      restartsIce: _hasBeenStable,
+    );
     if (!ref.mounted) {
       return;
     }
@@ -139,6 +160,7 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
           .read(signalingClientProvider)
           .submitOffer(roomId: _args.roomId, sdp: sdp),
     );
+    _unsentOfferSdp = null;
     // Answerの受信がsubmitOffer()の応答より先に処理された場合、その結果を上書きしない。
     if (ref.mounted && state.sdp is SdpPreparing) {
       _setSdp(const SdpWaitingForPeer());
@@ -146,11 +168,12 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
   }
 
   Future<void> _applyAnswer(String sdp) async {
+    _unsentOfferSdp = null;
     await _session!.applyAnswer(answerSdp: sdp);
     if (!ref.mounted) {
       return;
     }
-    _setSdp(const SdpStable());
+    _setStable();
     await _onPeerSdpApplied();
   }
 
@@ -160,11 +183,12 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
   }
 
   Future<void> _sendAnswer() async {
-    final session = await _openSession();
+    final session = _session ?? await _openSession();
     if (session == null) {
       return;
     }
-    final sdp = await session.createAnswer(offerSdp: _peerOfferSdp!);
+    final offerSdp = _peerOfferSdp!;
+    final sdp = await session.createAnswer(offerSdp: offerSdp);
     if (!ref.mounted) {
       return;
     }
@@ -177,8 +201,9 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
           .read(signalingClientProvider)
           .submitAnswer(roomId: _args.roomId, sdp: sdp),
     );
-    if (ref.mounted) {
-      _setSdp(const SdpStable());
+    // 送信の応答を待つ間に次のOfferが届いた場合は、続けてそのAnswerを送る。
+    if (ref.mounted && offerSdp == _peerOfferSdp) {
+      _setStable();
     }
   }
 
@@ -297,6 +322,11 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
 
   void _setSdp(SdpNegotiationState sdp) => state = state.copyWith(sdp: sdp);
 
+  void _setStable() {
+    _hasBeenStable = true;
+    _setSdp(const SdpStable());
+  }
+
   void _setIce(IceNegotiationState ice) => state = state.copyWith(ice: ice);
 
   void _ensureSuccess(SignalingApiResult result) {
@@ -305,7 +335,12 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
     }
   }
 
-  Future<void> _run(Future<void> Function() step) async {
+  // 最初の交換に失敗した場合は、通話を続けられないため、マイクと接続を解放する。
+  // つなぎ直しに失敗した場合は、retryFromの状態に戻してやり直せるようにする。
+  Future<void> _run(
+    Future<void> Function() step, {
+    required SdpNegotiationState Function(Object error) retryFrom,
+  }) async {
     // build()の実行中はstateを変更できないため、完了を待ってから始める。
     await Future<void>.value();
     if (!ref.mounted) {
@@ -316,6 +351,10 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
     } catch (error, stackTrace) {
       debugPrint('SDP negotiation failed: $error\n$stackTrace');
       if (!ref.mounted) {
+        return;
+      }
+      if (_hasBeenStable) {
+        _setSdp(retryFrom(error));
         return;
       }
       _setSdp(SdpFailed(error));

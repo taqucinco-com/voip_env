@@ -4,12 +4,20 @@ import 'package:voip_env/feature/call/peer_session.dart';
 import 'package:voip_env/widget/call_status_indicator.dart';
 
 void main() {
-  Future<void> pump(WidgetTester tester, PeerConnectionStatus status) =>
-      tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: CallStatusIndicator(status: status)),
+  Future<void> pump(
+    WidgetTester tester,
+    PeerConnectionStatus status, {
+    bool reconnectsAutomatically = true,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: CallStatusIndicator(
+          status: status,
+          reconnectsAutomatically: reconnectsAutomatically,
         ),
-      );
+      ),
+    ),
+  );
 
   testWidgets('ICEがつながるまでは通話中と表示しない', (tester) async {
     await pump(tester, PeerConnectionStatus.notStarted);
@@ -40,6 +48,28 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await pump(tester, PeerConnectionStatus.connected);
     expect(find.text('通話中 00:02'), findsOneWidget);
+  });
+
+  testWidgets('自動でつなぎ直す通話では、経路を失っても再接続中と表示する', (tester) async {
+    await pump(tester, PeerConnectionStatus.connected);
+    await pump(tester, PeerConnectionStatus.failed);
+    expect(find.text('再接続しています…'), findsOneWidget);
+    await pump(tester, PeerConnectionStatus.connecting);
+    expect(find.text('再接続しています…'), findsOneWidget);
+  });
+
+  testWidgets('自動でつなぎ直さない通話では、経路を失うと失敗を表示する', (tester) async {
+    await pump(
+      tester,
+      PeerConnectionStatus.connected,
+      reconnectsAutomatically: false,
+    );
+    await pump(
+      tester,
+      PeerConnectionStatus.failed,
+      reconnectsAutomatically: false,
+    );
+    expect(find.text('接続できませんでした'), findsOneWidget);
   });
 
   testWidgets('つながらなかった場合は失敗を表示する', (tester) async {

@@ -26,6 +26,7 @@ const _iceServers = [
 class _FakePeerSession implements PeerSession {
   _FakePeerSession(this._log);
   final List<String> _log;
+  int _restartCount = 0;
   bool? microphoneMuted;
   bool? speakerOn;
 
@@ -46,7 +47,12 @@ class _FakePeerSession implements PeerSession {
   ));
 
   @override
-  Future<String> createOffer() async {
+  Future<String> createOffer({bool restartsIce = false}) async {
+    if (restartsIce) {
+      _restartCount++;
+      _log.add('restartIce');
+      return 'restart-offer-sdp-$_restartCount';
+    }
     _log.add('createOffer');
     return 'offer-sdp';
   }
@@ -450,7 +456,7 @@ void main() {
         async.flushMicrotasks();
         signalingClient.statusCode = 500;
         session.find('a');
-        async.elapse(iceSendRetryInterval - const Duration(milliseconds: 1));
+        async.elapse(sendRetryInterval - const Duration(milliseconds: 1));
         int sendCount() =>
             log.where((entry) => entry == 'submitIceCandidate(a)').length;
         expect(sendCount(), 1);
@@ -461,6 +467,112 @@ void main() {
         expect(connection.read().ice.sentCount, 1);
         container.dispose();
         async.flushMicrotasks();
+      });
+    });
+  });
+
+  group('通信経路の探し直し', () {
+    // 発信側で、通話がつながった状態にする。
+    ProviderSubscription<CallConnectionState> connectCaller(FakeAsync async) {
+      final (container, connection) = connect(_caller);
+      container.listen(autoNegotiationProvider(_caller), (_, _) {});
+      async.flushMicrotasks();
+      answers.add(_message('peer-answer'));
+      session.statusesController.add(PeerConnectionStatus.connected);
+      async.flushMicrotasks();
+      expect(connection.read().sdp, isA<SdpStable>());
+      log.clear();
+      return connection;
+    }
+
+    void lose(FakeAsync async) {
+      session.statusesController.add(PeerConnectionStatus.disconnected);
+      async.elapse(iceRestartDelay);
+    }
+
+    test('途切れたまま戻らなければ、同じ接続のままOfferを送り直し、新しいAnswerを適用する', () {
+      fakeAsync((async) {
+        final connection = connectCaller(async);
+        lose(async);
+        expect(log, ['restartIce', 'submitOffer(restart-offer-sdp-1)']);
+        expect(connection.read().sdp, isA<SdpWaitingForPeer>());
+
+        // 前回のAnswerが再度通知されても、適用しない。
+        answers.add(_message('peer-answer'));
+        async.flushMicrotasks();
+        expect(connection.read().sdp, isA<SdpWaitingForPeer>());
+
+        answers.add(_message('peer-answer-2'));
+        async.flushMicrotasks();
+        expect(log.last, 'applyAnswer(peer-answer-2)');
+        expect(connection.read().sdp, isA<SdpStable>());
+      });
+    });
+
+    test('すぐに戻った場合は、何も送らない', () {
+      fakeAsync((async) {
+        connectCaller(async);
+        session.statusesController.add(PeerConnectionStatus.disconnected);
+        async.elapse(iceRestartDelay - const Duration(milliseconds: 1));
+        session.statusesController.add(PeerConnectionStatus.connected);
+        async.elapse(iceRestartDelay);
+        expect(log, isEmpty);
+      });
+    });
+
+    test('Answerを待つ間は、途切れたままでも次のOfferを送らない', () {
+      fakeAsync((async) {
+        connectCaller(async);
+        lose(async);
+        session.statusesController.add(PeerConnectionStatus.failed);
+        async.elapse(const Duration(minutes: 1));
+        expect(log, ['restartIce', 'submitOffer(restart-offer-sdp-1)']);
+      });
+    });
+
+    test('探し直してもつながらなければ、もう一度探し直す', () {
+      fakeAsync((async) {
+        connectCaller(async);
+        lose(async);
+        answers.add(_message('peer-answer-2'));
+        async.flushMicrotasks();
+        log.clear();
+        async.elapse(iceRestartDelay);
+        expect(log, ['restartIce', 'submitOffer(restart-offer-sdp-2)']);
+      });
+    });
+
+    test('Offerを送れなければ、接続を保ったまま、間隔を空けて同じOfferを送り直す', () {
+      fakeAsync((async) {
+        final connection = connectCaller(async);
+        signalingClient.statusCode = 500;
+        lose(async);
+        expect(log, ['restartIce', 'submitOffer(restart-offer-sdp-1)']);
+
+        signalingClient.statusCode = 200;
+        async.elapse(sendRetryInterval);
+        expect(log.sublist(2), ['submitOffer(restart-offer-sdp-1)']);
+        expect(connection.read().sdp, isA<SdpWaitingForPeer>());
+      });
+    });
+
+    test('着信側は、自分からは探し直さず、届いたOfferにAnswerを返す', () {
+      fakeAsync((async) {
+        final (container, connection) = connect(_callee);
+        container.listen(autoNegotiationProvider(_callee), (_, _) {});
+        offers.add(_message('peer-offer'));
+        async.flushMicrotasks();
+        session.statusesController.add(PeerConnectionStatus.connected);
+        async.flushMicrotasks();
+        log.clear();
+
+        lose(async);
+        expect(log, isEmpty);
+
+        offers.add(_message('peer-offer-2'));
+        async.flushMicrotasks();
+        expect(log, ['createAnswer(peer-offer-2)', 'submitAnswer(answer-sdp)']);
+        expect(connection.read().sdp, isA<SdpStable>());
       });
     });
   });
