@@ -26,14 +26,19 @@ Flutterで構築する、２台稼働させて別々のアカウントでログ�
 ipconfig getifaddr en0
 ```
 
-でイントラネット上のIPアドレスを特定する。これがシグナリングサーバーのIPアドレスとなる。
-client側のモバイルの接続先は`flutter/.env.local`（.gitignore対象）の`SIGNALING_HOST`で管理する。リポジトリルートで以下を実行すると、このIPアドレスが書き込まれる。
+でイントラネット上のIPアドレスを特定する。シグナリングサーバーを手元で動かす場合は、これがサーバーのIPアドレスとなる。
+
+client側のモバイルの接続先は`flutter/.env.local`（.gitignore対象）の`SIGNALING_URL`で管理する。リポジトリルートで以下のどちらかを実行して切り替える。
 
 ```sh
+# 手元のシグナリングサーバーに接続する（IPアドレスは自動で取得する）
 make client-host
 
 # IPアドレスを指定する場合
 make client-host SIGNALING_HOST=192.168.0.10
+
+# Cloud Runにデプロイしたシグナリングサーバーに接続する（gcloudへのログインが必要）
+make client-cloud
 ```
 
 値はビルド時にアプリへ埋め込まれるため、変更したら`flutter/`で以下を実行してビルドし直す。VS Codeの起動設定では自動で読み込まれる。

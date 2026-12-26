@@ -18,7 +18,7 @@ CLOUD_RUN_SERVICE_ACCOUNT := signaling-sa@$(GCP_PROJECT).iam.gserviceaccount.com
 # 未設定にしないのは、TURN_HOSTがないと発信APIがエラーになるため。
 CLOUD_TURN_HOST ?= turn.invalid:3478
 
-.PHONY: secret secret-env secret-service-account client-host signaling deploy
+.PHONY: secret secret-env secret-service-account client-host client-cloud signaling deploy
 
 # Secret Managerから秘密情報を取得し、.envとサービスアカウントの鍵を生成する。
 # 実行にはgcloudへのログインとroles/secretmanager.secretAccessorが必要。
@@ -53,10 +53,19 @@ secret-service-account:
 	mv "$$tmp" $(SERVICE_ACCOUNT_FILE); \
 	echo "$(SERVICE_ACCOUNT_FILE) を生成しました"
 
-# モバイルアプリが接続するシグナリングサーバーのアドレスとして、このMacのLAN内IPアドレスを
-# $(FLUTTER_ENV_FILE) に書き込む。アプリには--dart-define-from-fileで渡す。
+# モバイルアプリの接続先（SIGNALING_URL）を$(FLUTTER_ENV_FILE)に書き込む。
+# アプリには--dart-define-from-fileで渡す。既存のファイルがあれば他の行は残す。
+# 引数: $(1) 接続先のURLを持つシェル変数の名前
+define write_signaling_url
+tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+if [ -f $(FLUTTER_ENV_FILE) ]; then grep -v '^SIGNALING_URL=' $(FLUTTER_ENV_FILE) > "$$tmp" || true; fi; \
+echo "SIGNALING_URL=$${$(1)}" >> "$$tmp"; \
+mv "$$tmp" $(FLUTTER_ENV_FILE); \
+echo "接続先を $${$(1)} に設定しました（$(FLUTTER_ENV_FILE)）。アプリの再ビルドが必要です"
+endef
+
+# 接続先を、このMacで動かすシグナリングサーバーにする。
 # 別のアドレスにする場合は make client-host SIGNALING_HOST=192.168.0.10 のように指定する。
-# 既存のファイルがあればSIGNALING_HOST以外の行は残す。
 client-host:
 	@set -eu; \
 	host="$(SIGNALING_HOST)"; \
@@ -64,11 +73,15 @@ client-host:
 	  host=$$(ipconfig getifaddr $(NETWORK_INTERFACE)) || { \
 	    echo "エラー: $(NETWORK_INTERFACE) のIPアドレスを取得できません。NETWORK_INTERFACE=en1 のように指定してください" >&2; exit 1; }; \
 	fi; \
-	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
-	if [ -f $(FLUTTER_ENV_FILE) ]; then grep -v '^SIGNALING_HOST=' $(FLUTTER_ENV_FILE) > "$$tmp" || true; fi; \
-	echo "SIGNALING_HOST=$$host" >> "$$tmp"; \
-	mv "$$tmp" $(FLUTTER_ENV_FILE); \
-	echo "接続先を $${host} に設定しました（$(FLUTTER_ENV_FILE)）。アプリの再ビルドが必要です"
+	url="http://$$host:3000"; \
+	$(call write_signaling_url,url)
+
+# 接続先を、Cloud Runにデプロイしたシグナリングサーバーにする。
+client-cloud:
+	@set -eu; \
+	url=$$(gcloud run services describe $(CLOUD_RUN_SERVICE) --project=$(GCP_PROJECT) --region=$(CLOUD_RUN_REGION) --format='value(status.url)'); \
+	if [ -z "$$url" ]; then echo "エラー: $(CLOUD_RUN_SERVICE) のURLを取得できません" >&2; exit 1; fi; \
+	$(call write_signaling_url,url)
 
 # シグナリングサーバー（Next.js）をDockerを使わずに起動する。
 # Next.jsはsignaling/配下の.envしか読まないため、リポジトリルートの.envを環境変数として渡す。

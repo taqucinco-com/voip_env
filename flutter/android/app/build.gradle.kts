@@ -8,7 +8,8 @@ plugins {
 
 android {
     namespace = "com.taqucinco.voip_env"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_webrtcが要求するバージョン
+    compileSdk = 36
     // firebase_auth / google_sign_in_androidが要求するバージョン
     ndkVersion = "27.0.12077973"
 
