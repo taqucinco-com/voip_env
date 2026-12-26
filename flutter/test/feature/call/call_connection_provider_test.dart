@@ -8,6 +8,8 @@ import 'package:voip_env/feature/call/call_connection_provider.dart';
 import 'package:voip_env/feature/call/call_connection_state.dart';
 import 'package:voip_env/feature/call/call_negotiation.dart';
 import 'package:voip_env/feature/call/call_negotiation_provider.dart';
+import 'package:voip_env/feature/call/call_record.dart';
+import 'package:voip_env/feature/call/call_record_provider.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
 import 'package:voip_env/feature/call/sdp_negotiation_state.dart';
@@ -129,6 +131,7 @@ void main() {
   late _FakeSignalingClient signalingClient;
   late _FakePeerSession session;
   late IceServers? openedWith;
+  late StreamController<CallRecord?> records;
   late StreamController<SdpMessage?> offers;
   late StreamController<SdpMessage?> answers;
   late StreamController<List<IceCandidateEntry>> callerCandidates;
@@ -140,6 +143,7 @@ void main() {
     signalingClient = _FakeSignalingClient(log);
     session = _FakePeerSession(log);
     openedWith = null;
+    records = StreamController();
     offers = StreamController();
     answers = StreamController();
     callerCandidates = StreamController();
@@ -160,6 +164,7 @@ void main() {
           (iceServers) => openSession(iceServers),
         ),
         signalingClientProvider.overrideWithValue(signalingClient),
+        callRecordProvider(_roomId).overrideWith((ref) => records.stream),
         callOfferProvider(_roomId).overrideWith((ref) => offers.stream),
         callAnswerProvider(_roomId).overrideWith((ref) => answers.stream),
         iceCandidatesProvider((
@@ -489,6 +494,15 @@ void main() {
     connection.close();
     await pumpEventQueue();
     session.find('late');
+    await pumpEventQueue();
+
+    expect(log.last, 'dispose');
+  });
+
+  test('監視が続いていても、通話の記録が終了になるとマイクと接続を解放する', () async {
+    final (container, _) = connect(_caller);
+    await sendSdp(container, _caller);
+    records.add(const CallRecord(caller: 'a', callee: 'b', status: 'ended'));
     await pumpEventQueue();
 
     expect(log.last, 'dispose');

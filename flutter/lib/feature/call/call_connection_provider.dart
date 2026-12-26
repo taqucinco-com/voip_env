@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:voip_env/feature/call/call_connection_state.dart';
 import 'package:voip_env/feature/call/call_negotiation.dart';
 import 'package:voip_env/feature/call/call_negotiation_provider.dart';
+import 'package:voip_env/feature/call/call_record_provider.dart';
 import 'package:voip_env/feature/call/call_session_provider.dart';
 import 'package:voip_env/feature/call/peer_session.dart';
 import 'package:voip_env/feature/call/sdp_negotiation_state.dart';
@@ -45,6 +46,12 @@ class CallConnectionNotifier extends Notifier<CallConnectionState> {
   @override
   CallConnectionState build() {
     ref.onDispose(_closeSession);
+    // 画面が監視を続けていても、通話が終わったらすぐにマイクと接続を解放する。
+    ref.listen(callRecordProvider(_args.roomId), (_, next) {
+      if (next.value?.status == 'ended') {
+        _closeSession();
+      }
+    });
     ref.listen(
       iceCandidatesProvider((
         roomId: _args.roomId,
